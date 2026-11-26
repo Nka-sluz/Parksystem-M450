@@ -65,10 +65,11 @@ void formatStatusReply(char* out, size_t outLen, unsigned capacity, unsigned occ
 // Feld fehlt. Der Wert wird bei Bedarf auf outLen-1 Zeichen gekürzt.
 bool getField(const char* body, const char* key, char* out, size_t outLen);
 
-// Formularparameter einer Anfrage von Pico 2: "plate=…[&manual=1]&rid=…",
-// ohne Kennzeichen (plate == nullptr) "manual=1&rid=…". Das Kennzeichen wird
-// URL-kodiert.
+// Formularparameter einer Anfrage von Pico 2: "plate=…[&manual=1]&rid=…".
+// Das Kennzeichen wird URL-kodiert.
 void formBody(char* out, size_t outLen, const char* plate, bool manual, const char* rid);
+// Manuelle Einfahrt ohne Kennzeichen: "manual=1&rid=…".
+void formManualEntryBody(char* out, size_t outLen, const char* rid);
 
 // Liest die fachlichen Felder einer Antwort der Kasse (result, reason, id, due).
 // Liefert false, wenn das Feld result fehlt (abgebrochene Antwort).

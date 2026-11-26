@@ -58,11 +58,11 @@ void urlEncode(const char* in, char* out, size_t outLen) {
 
 }  // namespace
 
+void formManualEntryBody(char* out, size_t outLen, const char* rid) {
+    snprintf(out, outLen, "%s=1&%s=%s", P_MANUAL, P_RID, rid);
+}
+
 void formBody(char* out, size_t outLen, const char* plate, bool manual, const char* rid) {
-    if (plate == nullptr) {
-        snprintf(out, outLen, "%s=1&%s=%s", P_MANUAL, P_RID, rid);
-        return;
-    }
     char encoded[160];
     urlEncode(plate, encoded, sizeof(encoded));
     snprintf(out, outLen, "%s=%s%s&%s=%s", P_PLATE, encoded, manual ? "&manual=1" : "", P_RID, rid);

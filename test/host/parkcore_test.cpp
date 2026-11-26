@@ -442,7 +442,7 @@ void testHelpers() {
     CHECK_STR(form, "plate=ZH%201%2F%C3%A4&rid=p2-1");
     proto::formBody(form, sizeof(form), "MANUAL-1", true, "p2-2");
     CHECK_STR(form, "plate=MANUAL-1&manual=1&rid=p2-2");
-    proto::formBody(form, sizeof(form), nullptr, false, "p2-3");
+    proto::formManualEntryBody(form, sizeof(form), "p2-3");
     CHECK_STR(form, "manual=1&rid=p2-3");
 
     // Antworten der Kasse lesen
