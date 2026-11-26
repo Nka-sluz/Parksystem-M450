@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "Config.h"
+#include "Protocol.h"
 #include "Severity.h"
 #include "StringUtil.h"
 
@@ -135,4 +137,17 @@ inline void readArg(WebServer& server, const char* name, char* out, size_t outLe
     out[0] = '\0';
     if (!server.hasArg(name)) return;
     park::copyString(out, outLen, server.arg(name).c_str());
+}
+
+// Liest die Request-ID der Anfrage nach `rid`. Ist sie schon bekannt
+// (Wiederholung), wird die gespeicherte Antwort erneut gesendet und true
+// geliefert – die Aktion darf dann nicht noch einmal ausgeführt werden.
+template <class Cache>
+bool replayIfKnown(WebServer& server, const Cache& cache, char (&rid)[cfg::RID_BUF_LEN],
+                   const char* contentType) {
+    readArg(server, proto::P_RID, rid, sizeof(rid));
+    const char* cached = cache.find(rid);
+    if (cached == nullptr) return false;
+    sendAndClose(server, 200, contentType, cached);
+    return true;
 }

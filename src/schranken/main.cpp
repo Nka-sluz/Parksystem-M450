@@ -109,11 +109,7 @@ void runServoTest() {
 
 void handleAction() {
     char rid[cfg::RID_BUF_LEN];
-    readArg(server, proto::P_RID, rid, sizeof(rid));
-    if (const char* cached = actionReplay.find(rid)) {
-        sendAndClose(server, 200, "application/json", cached);
-        return;
-    }
+    if (replayIfKnown(server, actionReplay, rid, "application/json")) return;
 
     char action[16];
     char plate[cfg::INPUT_BUF_LEN];

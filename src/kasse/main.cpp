@@ -264,11 +264,7 @@ void handleUiFee() {
 
 void handleUiPay() {
     char rid[cfg::RID_BUF_LEN];
-    readArg(server, proto::P_RID, rid, sizeof(rid));
-    if (const char* cached = payReplay.find(rid)) {
-        sendAndClose(server, 200, "application/json", cached);
-        return;
-    }
+    if (replayIfKnown(server, payReplay, rid, "application/json")) return;
 
     char plate[cfg::INPUT_BUF_LEN];
     char amountText[24];
@@ -368,18 +364,21 @@ void handleLogCsv() {
 //  API für Pico 2 (Schranken)
 // ----------------------------------------------------------------------------
 
-void sendApi(int code, const char* body) { sendAndClose(server, code, "text/plain; charset=utf-8", body); }
+constexpr const char* API_CONTENT_TYPE = "text/plain; charset=utf-8";
+
+void sendApi(int code, const char* body) { sendAndClose(server, code, API_CONTENT_TYPE, body); }
 
 bool isManualRequest() { return server.hasArg(proto::P_MANUAL) && server.arg(proto::P_MANUAL) == "1"; }
 
-// Wiederholte Anfrage? Dann gespeicherte Antwort senden und true liefern.
-bool replayIfKnown(char* rid, size_t ridLen) {
-    readArg(server, proto::P_RID, rid, ridLen);
-    if (const char* cached = apiReplay.find(rid)) {
-        sendApi(200, cached);
-        return true;
+// Liest das Kennzeichen der Anfrage. Fehlt es, wird HTTP 400 gesendet und
+// false geliefert.
+bool readPlateOrReject(char (&plate)[cfg::INPUT_BUF_LEN]) {
+    if (!server.hasArg(proto::P_PLATE)) {
+        sendApi(400, proto::REPLY_MISSING_PLATE);
+        return false;
     }
-    return false;
+    readArg(server, proto::P_PLATE, plate, sizeof(plate));
+    return true;
 }
 
 void answerApi(const char* rid, const char* body) {
@@ -389,18 +388,15 @@ void answerApi(const char* rid, const char* body) {
 
 void handleApiEntry() {
     char rid[cfg::RID_BUF_LEN];
-    if (replayIfKnown(rid, sizeof(rid))) return;
+    if (replayIfKnown(server, apiReplay, rid, API_CONTENT_TYPE)) return;
 
     park::EntryResult r;
     if (isManualRequest()) {
         r = parking.requestManualEntry();
-    } else if (server.hasArg(proto::P_PLATE)) {
-        char plate[cfg::INPUT_BUF_LEN];
-        readArg(server, proto::P_PLATE, plate, sizeof(plate));
-        r = parking.requestEntry(plate);
     } else {
-        sendApi(400, proto::REPLY_MISSING_PLATE);
-        return;
+        char plate[cfg::INPUT_BUF_LEN];
+        if (!readPlateOrReject(plate)) return;
+        r = parking.requestEntry(plate);
     }
 
     char body[160];
@@ -410,15 +406,11 @@ void handleApiEntry() {
 
 void handleApiExitCheck() {
     char rid[cfg::RID_BUF_LEN];
-    if (replayIfKnown(rid, sizeof(rid))) return;
-    if (!server.hasArg(proto::P_PLATE)) {
-        sendApi(400, proto::REPLY_MISSING_PLATE);
-        return;
-    }
     char plate[cfg::INPUT_BUF_LEN];
-    readArg(server, proto::P_PLATE, plate, sizeof(plate));
-    const park::ExitResult r = parking.requestExit(plate, isManualRequest());
+    if (replayIfKnown(server, apiReplay, rid, API_CONTENT_TYPE)) return;
+    if (!readPlateOrReject(plate)) return;
 
+    const park::ExitResult r = parking.requestExit(plate, isManualRequest());
     char body[160];
     proto::formatExitCheckReply(body, sizeof(body), r, parking.freeSpaces());
     answerApi(rid, body);
@@ -426,15 +418,11 @@ void handleApiExitCheck() {
 
 void handleApiExitConfirm() {
     char rid[cfg::RID_BUF_LEN];
-    if (replayIfKnown(rid, sizeof(rid))) return;
-    if (!server.hasArg(proto::P_PLATE)) {
-        sendApi(400, proto::REPLY_MISSING_PLATE);
-        return;
-    }
     char plate[cfg::INPUT_BUF_LEN];
-    readArg(server, proto::P_PLATE, plate, sizeof(plate));
-    const park::Reason reason = parking.confirmExit(plate, isManualRequest());
+    if (replayIfKnown(server, apiReplay, rid, API_CONTENT_TYPE)) return;
+    if (!readPlateOrReject(plate)) return;
 
+    const park::Reason reason = parking.confirmExit(plate, isManualRequest());
     char body[128];
     proto::formatExitConfirmReply(body, sizeof(body), reason, parking.freeSpaces());
     answerApi(rid, body);
@@ -442,13 +430,10 @@ void handleApiExitConfirm() {
 
 void handleApiExitAbort() {
     char rid[cfg::RID_BUF_LEN];
-    if (replayIfKnown(rid, sizeof(rid))) return;
-    if (!server.hasArg(proto::P_PLATE)) {
-        sendApi(400, proto::REPLY_MISSING_PLATE);
-        return;
-    }
     char plate[cfg::INPUT_BUF_LEN];
-    readArg(server, proto::P_PLATE, plate, sizeof(plate));
+    if (replayIfKnown(server, apiReplay, rid, API_CONTENT_TYPE)) return;
+    if (!readPlateOrReject(plate)) return;
+
     parking.abortExit(plate, isManualRequest());
     answerApi(rid, proto::REPLY_OK);
 }
