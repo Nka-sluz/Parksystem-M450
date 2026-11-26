@@ -11,6 +11,7 @@
 #include "Kasse.h"
 #include "Lamp.h"
 #include "ParkingSystem.h"
+#include "Protocol.h"
 
 // ----------------------------------------------------------------------------
 //  Zeit → Fake
@@ -143,8 +144,9 @@ private:
 };
 
 // Funktionierende Kasse ohne Netzwerk: ruft direkt die echte Logik von Pico 1
-// (park::ParkingSystem) auf – so wie Pico 1 es bei einer HTTP-Anfrage tut.
-// Damit laufen Pico 2 und Pico 1 zusammen in einem Test.
+// (park::ParkingSystem) auf und reicht die Antwort im selben Textformat weiter
+// wie Pico 1 über HTTP (proto::format…Reply → proto::parseReply).
+// Damit laufen Pico 2, das Protokoll und Pico 1 zusammen in einem Test.
 class KasseFake : public park::Kasse {
 public:
     explicit KasseFake(park::ParkingSystem& parking) : parking_(parking) {}
@@ -153,26 +155,28 @@ public:
 
     bool requestEntry(const char* plate, const char*, park::KasseReply& reply) override {
         if (!reachable) return false;
-        return entryReply(parking_.requestEntry(plate), reply);
+        const park::EntryResult r = parking_.requestEntry(plate);
+        proto::formatEntryReply(body_, sizeof(body_), r, parking_.freeSpaces());
+        return proto::parseReply(body_, reply);
     }
     bool requestManualEntry(const char*, park::KasseReply& reply) override {
         if (!reachable) return false;
-        return entryReply(parking_.requestManualEntry(), reply);
+        const park::EntryResult r = parking_.requestManualEntry();
+        proto::formatEntryReply(body_, sizeof(body_), r, parking_.freeSpaces());
+        return proto::parseReply(body_, reply);
     }
     bool checkExit(const char* id, bool manual, const char*, park::KasseReply& reply) override {
         if (!reachable) return false;
         const park::ExitResult r = parking_.requestExit(id, manual);
-        reply = park::KasseReply{};
-        reply.accepted = r.open;
-        reply.reason = r.reason;
-        reply.due = r.due;
-        snprintf(reply.id, sizeof(reply.id), "%s", r.id);
-        return true;
+        proto::formatExitCheckReply(body_, sizeof(body_), r, parking_.freeSpaces());
+        return proto::parseReply(body_, reply);
     }
     bool confirmExit(const char* id, bool manual, const char*) override {
         if (!reachable) return false;
-        parking_.confirmExit(id, manual);
-        return true;
+        const park::Reason reason = parking_.confirmExit(id, manual);
+        proto::formatExitConfirmReply(body_, sizeof(body_), reason, parking_.freeSpaces());
+        park::KasseReply reply;
+        return proto::parseReply(body_, reply);
     }
     bool abortExit(const char* id, bool manual, const char*) override {
         if (!reachable) return false;
@@ -181,13 +185,6 @@ public:
     }
 
 private:
-    static bool entryReply(const park::EntryResult& r, park::KasseReply& reply) {
-        reply = park::KasseReply{};
-        reply.accepted = r.granted;
-        reply.reason = r.reason;
-        snprintf(reply.id, sizeof(reply.id), "%s", r.id);
-        return true;
-    }
-
     park::ParkingSystem& parking_;
+    char body_[160] = "";
 };
