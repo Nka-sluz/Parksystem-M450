@@ -23,6 +23,7 @@
 #include "Format.h"
 #include "GateController.h"
 #include "HttpKasse.h"
+#include "NetAddress.h"
 #include "PicoClock.h"
 #include "PicoOutputs.h"
 #include "ReplayCache.h"
@@ -54,8 +55,6 @@ char sysMessage[200] = "";
 uint32_t lastStatusPollMs = 0;
 uint32_t lastWifiAttemptMs = 0;
 uint32_t linkLostSinceMs = 0;  // 0 = WLAN-Link vorhanden
-
-IPAddress toIp(const uint8_t (&a)[4]) { return IPAddress(a[0], a[1], a[2], a[3]); }
 
 void setSysMessage(park::Severity severity, const char* text) {
     sysSeverity = severity;
@@ -264,10 +263,11 @@ void handleRoot() {
         .raw("</style><script>")
         .raw(WEB_SCRIPT_COMMON)
         .raw("</script></head><body><header><h1>Parkhaus – Schranken / Kamera-Simulation</h1>");
-    out.printf("<a href='http://%u.%u.%u.%u/'>Kasse (Pico 1)</a>", cfg::KASSE_IP[0], cfg::KASSE_IP[1],
-               cfg::KASSE_IP[2], cfg::KASSE_IP[3]);
-    out.printf("<a href='http://%u.%u.%u.%u/log'>Protokoll</a>", cfg::KASSE_IP[0], cfg::KASSE_IP[1],
-               cfg::KASSE_IP[2], cfg::KASSE_IP[3]);
+    char url[URL_BUF_LEN];
+    formatUrl(url, sizeof(url), cfg::KASSE_IP, "/");
+    out.printf("<a href='%s'>Kasse (Pico 1)</a>", url);
+    formatUrl(url, sizeof(url), cfg::KASSE_IP, "/log");
+    out.printf("<a href='%s'>Protokoll</a>", url);
     if (SHARED_BARRIER) {
         out.printf("<span class=muted>Eine gemeinsame Schranke (GP%u) für Ein- und Ausfahrt</span>",
                    SERVO_PINS[0]);

@@ -390,6 +390,7 @@ include/WebOut.h          HTML-Ausgabe aus festem Puffer
 include/WebStyle.h        gemeinsames CSS
 include/WebScript.h       gemeinsames JavaScript (Wiederholungen, Ladeanzeige)
 include/PicoClock.h       echte Zeit (millis()) für beide Picos
+include/NetAddress.h      IP-Adressen aus Config.h → IPAddress bzw. URL
 lib/ParkCore/src/         hardwareunabhängige Logik
   Clock.h, Barrier.h,     Schnittstellen zu Zeit, Schranke, LED und Kasse
   Lamp.h, Kasse.h

@@ -13,6 +13,7 @@
 
 #include "Config.h"
 #include "Kasse.h"
+#include "NetAddress.h"
 #include "Protocol.h"
 #include "StringUtil.h"
 
@@ -67,9 +68,8 @@ private:
 
     // Ein einzelner HTTP-Versuch. `code` < 0 = Verbindungsfehler/Timeout.
     bool callOnce(const char* path, const char* formBody, char* resp, size_t respLen, int& code) {
-        char url[64];
-        snprintf(url, sizeof(url), "http://%u.%u.%u.%u%s", cfg::KASSE_API_IP[0], cfg::KASSE_API_IP[1],
-                 cfg::KASSE_API_IP[2], cfg::KASSE_API_IP[3], path);
+        char url[URL_BUF_LEN];
+        formatUrl(url, sizeof(url), cfg::KASSE_API_IP, path);
 
         WiFiClient client;
         HTTPClient http;

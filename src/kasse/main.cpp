@@ -16,6 +16,7 @@
 #include "Config.h"
 #include "EventLog.h"
 #include "Format.h"
+#include "NetAddress.h"
 #include "ParkingSystem.h"
 #include "PicoClock.h"
 #include "Protocol.h"
@@ -33,8 +34,6 @@ park::ParkingSystem parking(picoClock);
 // Antworten auf wiederholte Anfragen (gleiche Request-ID) erneut ausliefern.
 park::ReplayCache<8, 192> apiReplay;  // Pico 2 → Kasse
 park::ReplayCache<4, 640> payReplay;  // Browser → Bezahlen
-
-IPAddress toIp(const uint8_t (&a)[4]) { return IPAddress(a[0], a[1], a[2], a[3]); }
 
 // ----------------------------------------------------------------------------
 //  Hilfsfunktionen
@@ -80,8 +79,9 @@ void pageStart(WebOut& out, const char* title, const char* refreshAction) {
     out.raw("</title><style>").raw(WEB_STYLE).raw("</style></head><body><header><h1>");
     out.text(title);
     out.raw("</h1><a href='/'>Kasse</a><a href='/log'>Protokoll</a>");
-    out.printf("<a href='http://%u.%u.%u.%u/'>Kamera-Simulation (Pico 2)</a>", cfg::SCHRANKEN_IP[0],
-               cfg::SCHRANKEN_IP[1], cfg::SCHRANKEN_IP[2], cfg::SCHRANKEN_IP[3]);
+    char schrankenUrl[URL_BUF_LEN];
+    formatUrl(schrankenUrl, sizeof(schrankenUrl), cfg::SCHRANKEN_IP, "/");
+    out.printf("<a href='%s'>Kamera-Simulation (Pico 2)</a>", schrankenUrl);
     out.raw("<span class=spacer></span><div class=head-actions>"
             "<span class=muted>Zeit seit Start: <span id=uptime>");
     out.raw(hms(picoClock.nowMs()).s);
