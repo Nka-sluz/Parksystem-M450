@@ -106,8 +106,17 @@ public:
 private:
     Vehicle* find(const char* id);
     const Vehicle* find(const char* id) const;
+    // Normalisiert `rawId` (Kennzeichen oder MANUAL-<n>) nach `id` ("" bei
+    // ungültiger Eingabe) und sucht das Fahrzeug. `why`: None = im Parkhaus,
+    // sonst Invalid, Unknown oder Exited. Liefert das gefundene Fahrzeug, auch
+    // wenn es bereits ausgefahren ist, sonst nullptr.
+    Vehicle* lookup(const char* rawId, char (&id)[cfg::ID_BUF_LEN], Reason& why);
+    const Vehicle* lookup(const char* rawId, char (&id)[cfg::ID_BUF_LEN], Reason& why) const;
     Vehicle* allocate(const char* id);
     void registerVehicle(Vehicle& v, const char* id, bool manual, uint32_t nowMs);
+    EntryResult denyManualEntry(uint32_t nowMs);
+    // Bezahlt und Karenzzeit noch nicht abgelaufen.
+    bool inGrace(const Vehicle& v, uint32_t nowMs) const;
     cfg::Money dueAt(const Vehicle& v, uint32_t nowMs) const;
 
     const Clock& clock_;

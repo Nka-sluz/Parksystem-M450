@@ -10,9 +10,10 @@ namespace park {
 
 namespace {
 
-// Für Protokolleinträge zu ungültigen Eingaben.
-void logIdFor(const char* raw, PlateCheck check, const char* normalized, char* out) {
-    if (check == PlateCheck::Ok) {
+// Kennzeichen fürs Protokoll: die normalisierte Form bzw. bei ungültiger
+// Eingabe (normalized leer) die bereinigte Rohform.
+void logIdFor(const char* raw, const char* normalized, char* out) {
+    if (normalized[0] != '\0') {
         copyString(out, cfg::ID_BUF_LEN, normalized);
     } else {
         sanitizeForLog(raw, out, cfg::ID_BUF_LEN);
@@ -38,18 +39,35 @@ uint16_t ParkingSystem::occupied() const {
     return n;
 }
 
-Vehicle* ParkingSystem::find(const char* id) {
-    for (auto& v : vehicles_) {
-        if (v.used && strcmp(v.id, id) == 0) return &v;
-    }
-    return nullptr;
-}
-
 const Vehicle* ParkingSystem::find(const char* id) const {
     for (const auto& v : vehicles_) {
         if (v.used && strcmp(v.id, id) == 0) return &v;
     }
     return nullptr;
+}
+
+Vehicle* ParkingSystem::find(const char* id) {
+    return const_cast<Vehicle*>(static_cast<const ParkingSystem&>(*this).find(id));
+}
+
+const Vehicle* ParkingSystem::lookup(const char* rawId, char (&id)[cfg::ID_BUF_LEN], Reason& why) const {
+    if (normalizeId(rawId, id, sizeof(id), true) != PlateCheck::Ok) {
+        why = Reason::Invalid;
+        return nullptr;
+    }
+    const Vehicle* v = find(id);
+    if (v == nullptr) {
+        why = Reason::Unknown;
+    } else if (v->state == VehicleState::Exited) {
+        why = Reason::Exited;
+    } else {
+        why = Reason::None;
+    }
+    return v;
+}
+
+Vehicle* ParkingSystem::lookup(const char* rawId, char (&id)[cfg::ID_BUF_LEN], Reason& why) {
+    return const_cast<Vehicle*>(static_cast<const ParkingSystem&>(*this).lookup(rawId, id, why));
 }
 
 Vehicle* ParkingSystem::allocate(const char* id) {
@@ -85,7 +103,7 @@ EntryResult ParkingSystem::requestEntry(const char* rawPlate) {
     EntryResult r{};
     char plate[cfg::ID_BUF_LEN];
     const PlateCheck check = normalizeId(rawPlate, plate, sizeof(plate), false);
-    logIdFor(rawPlate, check, plate, r.id);
+    logIdFor(rawPlate, plate, r.id);
 
     if (check != PlateCheck::Ok) {
         r.reason = Reason::Invalid;
@@ -115,37 +133,40 @@ EntryResult ParkingSystem::requestEntry(const char* rawPlate) {
     return r;
 }
 
+EntryResult ParkingSystem::denyManualEntry(uint32_t nowMs) {
+    EntryResult r{};
+    r.reason = Reason::Full;
+    copyString(r.id, "MANUAL");
+    log_.add(nowMs, EventType::EntryDenied, r.id, r.reason, true);
+    return r;
+}
+
 EntryResult ParkingSystem::requestManualEntry() {
     const uint32_t nowMs = clock_.nowMs();
-    EntryResult r{};
-    if (freeSpaces() == 0) {
-        r.reason = Reason::Full;
-        copyString(r.id, "MANUAL");
-        log_.add(nowMs, EventType::EntryDenied, r.id, r.reason, true);
-        return r;
-    }
+    if (freeSpaces() == 0) return denyManualEntry(nowMs);
 
     char id[cfg::ID_BUF_LEN];
     snprintf(id, sizeof(id), "%s%lu", cfg::MANUAL_PREFIX,
              static_cast<unsigned long>(manualCounter_ + 1));
     Vehicle* slot = allocate(id);
-    if (slot == nullptr) {
-        r.reason = Reason::Full;
-        copyString(r.id, "MANUAL");
-        log_.add(nowMs, EventType::EntryDenied, r.id, r.reason, true);
-        return r;
-    }
+    if (slot == nullptr) return denyManualEntry(nowMs);  // kann wegen REGISTER_SIZE > CAPACITY nicht auftreten
+
     ++manualCounter_;
     registerVehicle(*slot, id, true, nowMs);
-    copyString(r.id, id);
+    EntryResult r{};
     r.granted = true;
+    copyString(r.id, id);
     log_.add(nowMs, EventType::Entry, r.id, Reason::None, true);
     return r;
 }
 
+bool ParkingSystem::inGrace(const Vehicle& v, uint32_t nowMs) const {
+    return v.hasPaid && nowMs - v.paidAtMs <= cfg::PAYMENT_GRACE_MS;
+}
+
 cfg::Money ParkingSystem::dueAt(const Vehicle& v, uint32_t nowMs) const {
     if (v.state != VehicleState::Inside) return 0;
-    if (v.hasPaid && nowMs - v.paidAtMs <= cfg::PAYMENT_GRACE_MS) return 0;
+    if (inGrace(v, nowMs)) return 0;
     const cfg::Money due = tariff_.feeFor(nowMs - v.entryMs) - v.paidTotal;
     return due > 0 ? due : 0;
 }
@@ -154,30 +175,17 @@ FeeResult ParkingSystem::queryFee(const char* rawId) const {
     const uint32_t nowMs = clock_.nowMs();
     FeeResult r{};
     char id[cfg::ID_BUF_LEN];
-    if (normalizeId(rawId, id, sizeof(id), true) != PlateCheck::Ok) {
-        r.reason = Reason::Invalid;
-        return r;
-    }
+    const Vehicle* v = lookup(rawId, id, r.reason);
     copyString(r.id, id);
-
-    const Vehicle* v = find(id);
-    if (v == nullptr) {
-        r.reason = Reason::Unknown;
-        return r;
-    }
-    if (v->state == VehicleState::Exited) {
-        r.reason = Reason::Exited;
-        return r;
-    }
+    if (r.reason != Reason::None) return r;
 
     r.ok = true;
     r.durationMs = nowMs - v->entryMs;
     r.fee = tariff_.feeFor(r.durationMs);
     r.paid = v->paidTotal;
     r.due = dueAt(*v, nowMs);
-    const uint32_t sincePaid = nowMs - v->paidAtMs;
-    r.inGrace = v->hasPaid && sincePaid <= cfg::PAYMENT_GRACE_MS;
-    r.graceLeftMs = r.inGrace ? cfg::PAYMENT_GRACE_MS - sincePaid : 0;
+    r.inGrace = inGrace(*v, nowMs);
+    r.graceLeftMs = r.inGrace ? cfg::PAYMENT_GRACE_MS - (nowMs - v->paidAtMs) : 0;
     return r;
 }
 
@@ -185,21 +193,9 @@ PaymentResult ParkingSystem::pay(const char* rawId, bool hasTendered, cfg::Money
     const uint32_t nowMs = clock_.nowMs();
     PaymentResult r{};
     char id[cfg::ID_BUF_LEN];
-    if (normalizeId(rawId, id, sizeof(id), true) != PlateCheck::Ok) {
-        r.reason = Reason::Invalid;
-        return r;
-    }
+    Vehicle* v = lookup(rawId, id, r.reason);
     copyString(r.id, id);
-
-    Vehicle* v = find(id);
-    if (v == nullptr) {
-        r.reason = Reason::Unknown;
-        return r;
-    }
-    if (v->state == VehicleState::Exited) {
-        r.reason = Reason::Exited;
-        return r;
-    }
+    if (r.reason != Reason::None) return r;
 
     const cfg::Money due = dueAt(*v, nowMs);
     if (due == 0) {
@@ -208,8 +204,7 @@ PaymentResult ParkingSystem::pay(const char* rawId, bool hasTendered, cfg::Money
         r.change = hasTendered ? tendered : 0;
         // Erstmalig "bezahlt" setzen (Freigrenze). Eine laufende Karenzzeit
         // wird dadurch nicht verlängert.
-        const bool inGrace = v->hasPaid && nowMs - v->paidAtMs <= cfg::PAYMENT_GRACE_MS;
-        if (!inGrace) {
+        if (!inGrace(*v, nowMs)) {
             v->hasPaid = true;
             v->paidAtMs = nowMs;
             log_.add(nowMs, EventType::Payment, v->id, Reason::NothingDue, v->manual, true, 0);
@@ -239,23 +234,15 @@ ExitResult ParkingSystem::requestExit(const char* rawId, bool manualRequest) {
     const uint32_t nowMs = clock_.nowMs();
     ExitResult r{};
     char id[cfg::ID_BUF_LEN];
-    const PlateCheck check = normalizeId(rawId, id, sizeof(id), true);
-    logIdFor(rawId, check, id, r.id);
-
-    const Vehicle* v = check == PlateCheck::Ok ? find(id) : nullptr;
-    if (check != PlateCheck::Ok) {
-        r.reason = Reason::Invalid;
-    } else if (v == nullptr) {
-        r.reason = Reason::Unknown;
-    } else if (v->state == VehicleState::Exited) {
-        r.reason = Reason::Exited;
-    } else {
+    const Vehicle* v = lookup(rawId, id, r.reason);
+    logIdFor(rawId, id, r.id);
+    if (r.reason == Reason::None) {
         r.due = dueAt(*v, nowMs);
         if (r.due > 0) r.reason = Reason::Unpaid;
     }
 
-    const bool manual = manualRequest || (v != nullptr && v->manual);
     if (r.reason != Reason::None) {
+        const bool manual = manualRequest || (v != nullptr && v->manual);
         log_.add(nowMs, EventType::ExitDenied, r.id, r.reason, manual, r.reason == Reason::Unpaid,
                  r.due);
         return r;
@@ -267,11 +254,9 @@ ExitResult ParkingSystem::requestExit(const char* rawId, bool manualRequest) {
 Reason ParkingSystem::confirmExit(const char* rawId, bool manualRequest) {
     const uint32_t nowMs = clock_.nowMs();
     char id[cfg::ID_BUF_LEN];
-    if (normalizeId(rawId, id, sizeof(id), true) != PlateCheck::Ok) return Reason::Invalid;
-
-    Vehicle* v = find(id);
-    if (v == nullptr) return Reason::Unknown;
-    if (v->state == VehicleState::Exited) return Reason::Exited;
+    Reason why = Reason::None;
+    Vehicle* v = lookup(rawId, id, why);
+    if (why != Reason::None) return why;
 
     v->state = VehicleState::Exited;
     v->exitMs = nowMs;
@@ -283,9 +268,9 @@ Reason ParkingSystem::confirmExit(const char* rawId, bool manualRequest) {
 void ParkingSystem::abortExit(const char* rawId, bool manualRequest) {
     const uint32_t nowMs = clock_.nowMs();
     char id[cfg::ID_BUF_LEN];
-    if (normalizeId(rawId, id, sizeof(id), true) != PlateCheck::Ok) return;
-    const Vehicle* v = find(id);
-    if (v == nullptr || v->state != VehicleState::Inside) return;
+    Reason why = Reason::None;
+    const Vehicle* v = lookup(rawId, id, why);
+    if (why != Reason::None) return;
     log_.add(nowMs, EventType::ExitAborted, v->id, Reason::Timeout, manualRequest || v->manual);
 }
 
