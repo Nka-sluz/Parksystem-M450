@@ -458,6 +458,57 @@ void testHelpers() {
     CHECK(!proto::parseReply("reason=NONE\nid=ZH-1\n", reply));  // abgebrochen: ohne result
 }
 
+void testProtocolReplies() {
+    puts("Antworten der Kasse formatieren und wieder lesen (docs/HTTP-Protokoll.md)");
+    FakeClock clock;
+    ParkingSystem p(clock);
+    char body[160];
+    park::KasseReply reply;
+
+    const park::EntryResult granted = p.requestEntry("zh-100001");
+    proto::formatEntryReply(body, sizeof(body), granted, p.freeSpaces());
+    CHECK_STR(body, "result=GRANTED\nreason=NONE\nid=ZH-100001\nfree=2\n");
+    CHECK(proto::parseReply(body, reply));
+    CHECK(reply.accepted && reply.reason == Reason::None);
+    CHECK_STR(reply.id, "ZH-100001");
+
+    const park::EntryResult duplicate = p.requestEntry("ZH-100001");
+    proto::formatEntryReply(body, sizeof(body), duplicate, p.freeSpaces());
+    CHECK(proto::parseReply(body, reply));
+    CHECK(!reply.accepted && reply.reason == Reason::Duplicate);
+
+    clock.set(2 * MIN + 10 * S);
+    const park::ExitResult unpaid = p.requestExit("ZH-100001", false);
+    proto::formatExitCheckReply(body, sizeof(body), unpaid, p.freeSpaces());
+    CHECK_STR(body, "result=DENIED\nreason=UNPAID\nid=ZH-100001\ndue=300\nfree=2\n");
+    CHECK(proto::parseReply(body, reply));
+    CHECK(!reply.accepted && reply.reason == Reason::Unpaid && reply.due == 3 * TARIF);
+
+    CHECK(p.pay("ZH-100001", false, 0).ok);
+    const park::ExitResult open = p.requestExit("ZH-100001", false);
+    proto::formatExitCheckReply(body, sizeof(body), open, p.freeSpaces());
+    CHECK(proto::parseReply(body, reply));
+    CHECK(reply.accepted && reply.due == 0);
+
+    const Reason confirmed = p.confirmExit("ZH-100001", false);
+    proto::formatExitConfirmReply(body, sizeof(body), confirmed, p.freeSpaces());
+    CHECK_STR(body, "result=OK\nreason=NONE\nfree=3\n");
+    CHECK(proto::parseReply(body, reply) && reply.accepted);
+
+    // Zweite Bestätigung: fachlich abgelehnt, aber eine gültige Antwort (= quittiert).
+    const Reason again = p.confirmExit("ZH-100001", false);
+    proto::formatExitConfirmReply(body, sizeof(body), again, p.freeSpaces());
+    CHECK_STR(body, "result=ERROR\nreason=EXITED\nfree=3\n");
+    CHECK(proto::parseReply(body, reply));
+    CHECK(!reply.accepted && reply.reason == Reason::Exited);
+
+    proto::formatStatusReply(body, sizeof(body), p.capacity(), p.occupied(), p.freeSpaces());
+    CHECK_STR(body, "result=OK\ncapacity=3\noccupied=0\nfree=3\n");
+
+    CHECK(proto::parseReply(proto::REPLY_OK, reply) && reply.accepted);
+    CHECK(proto::parseReply(proto::REPLY_MISSING_PLATE, reply) && !reply.accepted);
+}
+
 void testReplay() {
     puts("Wiederholte Anfragen (Request-ID, ReplayCache)");
     park::ReplayCache<2, 32> cache;
@@ -512,6 +563,7 @@ void runParkCoreTests() {
     testUs7();
     testUs8();
     testHelpers();
+    testProtocolReplies();
     testReplay();
 }
 

@@ -399,14 +399,12 @@ void handleApiEntry() {
         readArg(server, proto::P_PLATE, plate, sizeof(plate));
         r = parking.requestEntry(plate);
     } else {
-        sendApi(400, "result=ERROR\nreason=MISSING_PLATE\n");
+        sendApi(400, proto::REPLY_MISSING_PLATE);
         return;
     }
 
     char body[160];
-    snprintf(body, sizeof(body), "%s=%s\n%s=%s\n%s=%s\n%s=%u\n", proto::F_RESULT,
-             r.granted ? proto::R_GRANTED : proto::R_DENIED, proto::F_REASON,
-             park::reasonToken(r.reason), proto::F_ID, r.id, proto::F_FREE, parking.freeSpaces());
+    proto::formatEntryReply(body, sizeof(body), r, parking.freeSpaces());
     answerApi(rid, body);
 }
 
@@ -414,7 +412,7 @@ void handleApiExitCheck() {
     char rid[cfg::RID_BUF_LEN];
     if (replayIfKnown(rid, sizeof(rid))) return;
     if (!server.hasArg(proto::P_PLATE)) {
-        sendApi(400, "result=ERROR\nreason=MISSING_PLATE\n");
+        sendApi(400, proto::REPLY_MISSING_PLATE);
         return;
     }
     char plate[cfg::INPUT_BUF_LEN];
@@ -422,10 +420,7 @@ void handleApiExitCheck() {
     const park::ExitResult r = parking.requestExit(plate, isManualRequest());
 
     char body[160];
-    snprintf(body, sizeof(body), "%s=%s\n%s=%s\n%s=%s\n%s=%ld\n%s=%u\n", proto::F_RESULT,
-             r.open ? proto::R_OPEN : proto::R_DENIED, proto::F_REASON, park::reasonToken(r.reason),
-             proto::F_ID, r.id, proto::F_DUE, static_cast<long>(r.due), proto::F_FREE,
-             parking.freeSpaces());
+    proto::formatExitCheckReply(body, sizeof(body), r, parking.freeSpaces());
     answerApi(rid, body);
 }
 
@@ -433,7 +428,7 @@ void handleApiExitConfirm() {
     char rid[cfg::RID_BUF_LEN];
     if (replayIfKnown(rid, sizeof(rid))) return;
     if (!server.hasArg(proto::P_PLATE)) {
-        sendApi(400, "result=ERROR\nreason=MISSING_PLATE\n");
+        sendApi(400, proto::REPLY_MISSING_PLATE);
         return;
     }
     char plate[cfg::INPUT_BUF_LEN];
@@ -441,9 +436,7 @@ void handleApiExitConfirm() {
     const park::Reason reason = parking.confirmExit(plate, isManualRequest());
 
     char body[128];
-    snprintf(body, sizeof(body), "%s=%s\n%s=%s\n%s=%u\n", proto::F_RESULT,
-             reason == park::Reason::None ? proto::R_OK : proto::R_ERROR, proto::F_REASON,
-             park::reasonToken(reason), proto::F_FREE, parking.freeSpaces());
+    proto::formatExitConfirmReply(body, sizeof(body), reason, parking.freeSpaces());
     answerApi(rid, body);
 }
 
@@ -451,20 +444,19 @@ void handleApiExitAbort() {
     char rid[cfg::RID_BUF_LEN];
     if (replayIfKnown(rid, sizeof(rid))) return;
     if (!server.hasArg(proto::P_PLATE)) {
-        sendApi(400, "result=ERROR\nreason=MISSING_PLATE\n");
+        sendApi(400, proto::REPLY_MISSING_PLATE);
         return;
     }
     char plate[cfg::INPUT_BUF_LEN];
     readArg(server, proto::P_PLATE, plate, sizeof(plate));
     parking.abortExit(plate, isManualRequest());
-    answerApi(rid, "result=OK\n");
+    answerApi(rid, proto::REPLY_OK);
 }
 
 void handleApiStatus() {
     char body[96];
-    snprintf(body, sizeof(body), "%s=%s\n%s=%u\n%s=%u\n%s=%u\n", proto::F_RESULT, proto::R_OK,
-             proto::F_CAPACITY, parking.capacity(), proto::F_OCCUPIED, parking.occupied(),
-             proto::F_FREE, parking.freeSpaces());
+    proto::formatStatusReply(body, sizeof(body), parking.capacity(), parking.occupied(),
+                             parking.freeSpaces());
     sendApi(200, body);
 }
 

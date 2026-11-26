@@ -12,6 +12,11 @@
 
 #include "Kasse.h"
 
+namespace park {
+struct EntryResult;
+struct ExitResult;
+}  // namespace park
+
 namespace proto {
 
 // Endpunkte auf Pico 1
@@ -42,6 +47,19 @@ constexpr const char* R_DENIED = "DENIED";
 constexpr const char* R_OPEN = "OPEN";
 constexpr const char* R_OK = "OK";
 constexpr const char* R_ERROR = "ERROR";
+
+// Antworten ohne variable Felder.
+constexpr const char* REPLY_OK = "result=OK\n";
+constexpr const char* REPLY_MISSING_PLATE = "result=ERROR\nreason=MISSING_PLATE\n";
+
+// Antworten der Kasse (Pico 1) auf die Anfragen von Pico 2 – Gegenstück zu
+// parseReply(). `freeSpaces` = freie Plätze nach der Aktion.
+void formatEntryReply(char* out, size_t outLen, const park::EntryResult& r, unsigned freeSpaces);
+void formatExitCheckReply(char* out, size_t outLen, const park::ExitResult& r, unsigned freeSpaces);
+// reason == Reason::None → result=OK, sonst result=ERROR.
+void formatExitConfirmReply(char* out, size_t outLen, park::Reason reason, unsigned freeSpaces);
+void formatStatusReply(char* out, size_t outLen, unsigned capacity, unsigned occupied,
+                       unsigned freeSpaces);
 
 // Liest das Feld `key` aus einer "key=value"-Antwort. Liefert false, wenn das
 // Feld fehlt. Der Wert wird bei Bedarf auf outLen-1 Zeichen gekürzt.

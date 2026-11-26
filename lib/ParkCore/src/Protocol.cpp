@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ParkingSystem.h"
+
 namespace proto {
 
 bool getField(const char* body, const char* key, char* out, size_t outLen) {
@@ -64,6 +66,29 @@ void formBody(char* out, size_t outLen, const char* plate, bool manual, const ch
     char encoded[160];
     urlEncode(plate, encoded, sizeof(encoded));
     snprintf(out, outLen, "%s=%s%s&%s=%s", P_PLATE, encoded, manual ? "&manual=1" : "", P_RID, rid);
+}
+
+void formatEntryReply(char* out, size_t outLen, const park::EntryResult& r, unsigned freeSpaces) {
+    snprintf(out, outLen, "%s=%s\n%s=%s\n%s=%s\n%s=%u\n", F_RESULT, r.granted ? R_GRANTED : R_DENIED,
+             F_REASON, park::reasonToken(r.reason), F_ID, r.id, F_FREE, freeSpaces);
+}
+
+void formatExitCheckReply(char* out, size_t outLen, const park::ExitResult& r, unsigned freeSpaces) {
+    snprintf(out, outLen, "%s=%s\n%s=%s\n%s=%s\n%s=%ld\n%s=%u\n", F_RESULT, r.open ? R_OPEN : R_DENIED,
+             F_REASON, park::reasonToken(r.reason), F_ID, r.id, F_DUE, static_cast<long>(r.due), F_FREE,
+             freeSpaces);
+}
+
+void formatExitConfirmReply(char* out, size_t outLen, park::Reason reason, unsigned freeSpaces) {
+    snprintf(out, outLen, "%s=%s\n%s=%s\n%s=%u\n", F_RESULT,
+             reason == park::Reason::None ? R_OK : R_ERROR, F_REASON, park::reasonToken(reason), F_FREE,
+             freeSpaces);
+}
+
+void formatStatusReply(char* out, size_t outLen, unsigned capacity, unsigned occupied,
+                       unsigned freeSpaces) {
+    snprintf(out, outLen, "%s=%s\n%s=%u\n%s=%u\n%s=%u\n", F_RESULT, R_OK, F_CAPACITY, capacity,
+             F_OCCUPIED, occupied, F_FREE, freeSpaces);
 }
 
 bool parseReply(const char* body, park::KasseReply& out) {
