@@ -39,18 +39,20 @@ park::ReplayCache<4, 640> payReplay;  // Browser → Bezahlen
 //  Hilfsfunktionen
 // ----------------------------------------------------------------------------
 
-struct Text16 {
+// Kurzer formatierter Wert (Betrag, Zeit) als Rückgabewert, ohne dynamischen
+// Speicher: z. B. moneyText(1250).s == "12.50".
+struct ShortText {
     char s[16];
 };
 
-Text16 money(cfg::Money m) {
-    Text16 t;
+ShortText moneyText(cfg::Money m) {
+    ShortText t;
     park::formatMoney(m, t.s, sizeof(t.s));
     return t;
 }
 
-Text16 hms(uint32_t ms) {
-    Text16 t;
+ShortText clockText(uint32_t ms) {
+    ShortText t;
     park::formatClock(ms, t.s, sizeof(t.s));
     return t;
 }
@@ -67,8 +69,8 @@ void tariffText(char* out, size_t len) {
     snprintf(out, len,
              "Tarif: CHF %s pro angefangene %s (hh:mm:ss) · Freigrenze %s · Tageshöchstsatz CHF %s · "
              "Karenzzeit nach Bezahlung %s",
-             money(t.pricePerUnit).s, hms(t.unitMs).s, hms(t.freeMs).s, money(t.dailyMax).s,
-             hms(cfg::PAYMENT_GRACE_MS).s);
+             moneyText(t.pricePerUnit).s, clockText(t.unitMs).s, clockText(t.freeMs).s, moneyText(t.dailyMax).s,
+             clockText(cfg::PAYMENT_GRACE_MS).s);
 }
 
 void pageStart(WebOut& out, const char* title, const char* refreshAction) {
@@ -81,7 +83,7 @@ void pageStart(WebOut& out, const char* title, const char* refreshAction) {
     out.printf("<a href='%s'>Kamera-Simulation (Pico 2)</a>", schrankenUrl);
     out.raw("<span class=spacer></span><div class=head-actions>"
             "<span class=muted>Zeit seit Start: <span id=uptime>");
-    out.raw(hms(picoClock.nowMs()).s);
+    out.raw(clockText(picoClock.nowMs()).s);
     out.raw("</span></span><span id=link class='pill ok'>verbunden</span>");
     out.printf("<button class=secondary onclick=\"%s\">Aktualisieren</button>", refreshAction);
     out.raw("</div></header><main>");
@@ -191,10 +193,10 @@ void handleUiState() {
 
     WebOut out(server);
     out.begin(200, "application/json");
-    out.raw("{").field("uptime", hms(now).s, true);
+    out.raw("{").field("uptime", clockText(now).s, true);
     out.printf(",\"capacity\":%u,\"occupied\":%u,\"free\":%u", parking.capacity(), parking.occupied(),
                parking.freeSpaces());
-    out.field("revenue", money(parking.revenue()).s).field("tariff", tariff);
+    out.field("revenue", moneyText(parking.revenue()).s).field("tariff", tariff);
     out.raw(",\"vehicles\":[");
     bool first = true;
     // Zuerst Fahrzeuge im Parkhaus, danach ausgefahrene.
@@ -208,9 +210,9 @@ void handleUiState() {
             first = false;
             out.field("id", v.id, true);
             out.printf(",\"manual\":%s", v.manual ? "true" : "false");
-            out.field("entry", hms(v.entryMs).s).field("duration", hms(end - v.entryMs).s);
-            out.field("status", vehicleStatus(v)).field("paid", money(v.paidTotal).s);
-            out.field("due", money(parking.dueFor(v)).s);
+            out.field("entry", clockText(v.entryMs).s).field("duration", clockText(end - v.entryMs).s);
+            out.field("status", vehicleStatus(v)).field("paid", moneyText(v.paidTotal).s);
+            out.field("due", moneyText(parking.dueFor(v)).s);
             out.raw("}");
         }
     }
@@ -232,8 +234,8 @@ void feeJson(char* out, size_t len, bool ok, park::Severity severity, const char
     snprintf(out + n, len - n,
              "{\"id\":\"%s\",\"duration\":\"%s\",\"fee\":\"%s\",\"paid\":\"%s\",\"due\":\"%s\","
              "\"grace\":\"%s\"}}",
-             fee->id, hms(fee->durationMs).s, money(fee->fee).s, money(fee->paid).s,
-             money(fee->due).s, fee->inGrace ? hms(fee->graceLeftMs).s : "");
+             fee->id, clockText(fee->durationMs).s, moneyText(fee->fee).s, moneyText(fee->paid).s,
+             moneyText(fee->due).s, fee->inGrace ? clockText(fee->graceLeftMs).s : "");
 }
 
 void handleUiFee() {
@@ -251,7 +253,7 @@ void handleUiFee() {
         snprintf(msg, sizeof(msg), "Offener Betrag: CHF 0.00 – nichts zu bezahlen");
     } else {
         severity = park::Severity::Warn;
-        snprintf(msg, sizeof(msg), "Offener Betrag: CHF %s", money(fee.due).s);
+        snprintf(msg, sizeof(msg), "Offener Betrag: CHF %s", moneyText(fee.due).s);
     }
 
     char body[640];
@@ -283,10 +285,10 @@ void handleUiPay() {
     if (pay.ok && pay.reason == park::Reason::NothingDue) {
         snprintf(msg, sizeof(msg), "nichts zu bezahlen – Status: bezahlt");
     } else if (pay.ok) {
-        snprintf(msg, sizeof(msg), "Bezahlt: CHF %s%s%s – Status: bezahlt", money(pay.amount).s,
-                 pay.change > 0 ? ", Rückgeld CHF " : "", pay.change > 0 ? money(pay.change).s : "");
+        snprintf(msg, sizeof(msg), "Bezahlt: CHF %s%s%s – Status: bezahlt", moneyText(pay.amount).s,
+                 pay.change > 0 ? ", Rückgeld CHF " : "", pay.change > 0 ? moneyText(pay.change).s : "");
     } else if (pay.reason == park::Reason::Insufficient) {
-        snprintf(msg, sizeof(msg), "Betrag nicht ausreichend – offen: CHF %s", money(pay.amount).s);
+        snprintf(msg, sizeof(msg), "Betrag nicht ausreichend – offen: CHF %s", moneyText(pay.amount).s);
     } else {
         snprintf(msg, sizeof(msg), "Zahlung abgelehnt: %s", park::reasonMessage(pay.reason));
     }
@@ -327,9 +329,9 @@ void writeLogTable(WebOut& out) {
     for (size_t i = 0; i < log.size(); ++i) {
         const park::LogEntry& e = log.at(i);
         out.printf("<tr><td class=num>%lu</td><td>%s</td><td>", static_cast<unsigned long>(e.seq),
-                   hms(e.timeMs).s);
+                   clockText(e.timeMs).s);
         out.raw(park::eventTypeText(e.type)).raw("</td><td>").text(e.id).raw("</td><td class=num>");
-        if (e.hasAmount) out.raw(money(e.amount).s);
+        if (e.hasAmount) out.raw(moneyText(e.amount).s);
         out.raw("</td><td>").raw(park::reasonText(e.reason)).raw("</td><td>");
         out.raw(e.manual ? "ja" : "nein").raw("</td></tr>");
     }
@@ -345,7 +347,7 @@ void handleLog() {
     out.printf("<p class=muted>%u von max. %u Einträgen · älteste zuerst · Stand %s · "
                "<a href='/log.csv'>als CSV herunterladen</a></p>",
                static_cast<unsigned>(log.size()), static_cast<unsigned>(cfg::LOG_CAPACITY),
-               hms(picoClock.nowMs()).s);
+               clockText(picoClock.nowMs()).s);
     if (log.overwrittenCount() > 0) {
         out.printf("<div class='msg warn'>Obergrenze erreicht: %lu ältere Einträge wurden "
                    "überschrieben (Nr. 1–%lu fehlen).</div>",

@@ -295,7 +295,7 @@ void gateJson(WebOut& out, const park::Gate& g, uint32_t now) {
 }
 
 void handleState() {
-    const uint32_t now = millis();
+    const uint32_t now = picoClock.nowMs();
     WebOut out(server);
     out.begin(200, "application/json");
     out.raw("{\"entry\":");
@@ -318,7 +318,7 @@ void startWifi() {
     WiFi.config(toIp(cfg::SCHRANKEN_IP), toIp(cfg::KASSE_IP), toIp(cfg::KASSE_IP), toIp(cfg::NETMASK));
     // Blockiert trotz "NoBlock" bis zum Verbindungsaufbau, höchstens WIFI_JOIN_TIMEOUT_MS.
     WiFi.beginNoBlock(cfg::WIFI_SSID, cfg::WIFI_PASSWORD);
-    lastWifiAttemptMs = millis();
+    lastWifiAttemptMs = picoClock.nowMs();
     linkLostSinceMs = 0;
     kasse.resetLastOk(lastWifiAttemptMs);
 }
@@ -385,7 +385,7 @@ void setup() {
 void loop() {
     server.handleClient();
 
-    const uint32_t now = millis();
+    const uint32_t now = picoClock.nowMs();
     gates.checkTimeouts();
 
     if (wifiNeedsReconnect(now)) {
