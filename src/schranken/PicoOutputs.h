@@ -12,8 +12,7 @@ class ServoBarrier : public park::Barrier {
 public:
     // Richtet den Servo-Ausgang ein und schliesst die Schranke.
     bool begin(uint8_t pin) {
-        pin_ = pin;
-        ok_ = servo_.attach(pin, cfg::SERVO_MIN_US, cfg::SERVO_MAX_US) >= 0;
+        ok_ =servo_.attach(pin, cfg::SERVO_MIN_US, cfg::SERVO_MAX_US) >= 0;
         close();
         return ok_;
     }
@@ -22,11 +21,9 @@ public:
     void close() override { servo_.write(cfg::SERVO_CLOSED_DEG); }
 
     bool ok() const { return ok_; }
-    uint8_t pin() const { return pin_; }
 
 private:
     Servo servo_;
-    uint8_t pin_ = 0;
     bool ok_ = false;
 };
 

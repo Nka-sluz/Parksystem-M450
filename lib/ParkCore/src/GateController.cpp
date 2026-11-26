@@ -1,11 +1,18 @@
 #include "GateController.h"
 
 #include <stdio.h>
-#include <string.h>
 
 #include "Format.h"
+#include "StringUtil.h"
 
 namespace park {
+
+namespace {
+
+// Für die Meldungen, damit sie bei einer Änderung in Config.h stimmen.
+constexpr unsigned long GATE_TIMEOUT_S = cfg::GATE_OPEN_TIMEOUT_MS / 1000UL;
+
+}  // namespace
 
 GateController::GateController(Barrier& entryBarrier, Barrier& exitBarrier, Lamp& lamp, Kasse& kasse,
                                const Clock& clock)
@@ -53,7 +60,7 @@ bool GateController::rejectIfBarrierBusy(Gate& lane) {
              "Schranke gerade für die %s von %s offen – bitte warten, bis dort die Durchfahrt "
              "bestätigt ist",
              other.name(), other.id());
-    lane.setMessage("warn", msg);
+    lane.setMessage(Severity::Warn, msg);
     return true;
 }
 
@@ -66,18 +73,18 @@ void GateController::onEntryManual() { doEntry(true, nullptr); }
 
 void GateController::doEntry(bool manual, const char* plate) {
     if (entry_.isOpen()) {
-        entry_.setMessage("warn", "Einfahrt ist noch offen – zuerst Durchfahrt bestätigen");
+        entry_.setMessage(Severity::Warn, "Einfahrt ist noch offen – zuerst Durchfahrt bestätigen");
         return;
     }
     if (rejectIfBarrierBusy(entry_)) return;
 
-    char rid[RID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     newRid(rid, sizeof(rid));
     KasseReply reply{};
     const bool answered = manual ? kasse_.requestManualEntry(rid, reply)
                                  : kasse_.requestEntry(plate, rid, reply);
     if (!answered) {
-        entry_.setMessage("err", "Keine Verbindung zur Kasse – Schranke bleibt geschlossen. "
+        entry_.setMessage(Severity::Err, "Keine Verbindung zur Kasse – Schranke bleibt geschlossen. "
                                  "Bitte erneut versuchen.");
         return;
     }
@@ -92,7 +99,7 @@ void GateController::doEntry(bool manual, const char* plate) {
         } else {
             snprintf(msg, sizeof(msg), "Willkommen %s – Einfahrt offen", reply.id);
         }
-        entry_.setMessage("ok", msg);
+        entry_.setMessage(Severity::Ok, msg);
         return;
     }
 
@@ -110,19 +117,19 @@ void GateController::doEntry(bool manual, const char* plate) {
         default:
             snprintf(msg, sizeof(msg), "Einfahrt verweigert: %s", reasonMessage(reply.reason));
     }
-    entry_.setMessage("err", msg);
+    entry_.setMessage(Severity::Err, msg);
 }
 
 void GateController::onEntryPassed() {
     if (!entry_.isOpen()) {
-        entry_.setMessage("warn", "Schranke ist nicht offen – nichts zu bestätigen");
+        entry_.setMessage(Severity::Warn, "Schranke ist nicht offen – nichts zu bestätigen");
         return;
     }
     char msg[96];
     snprintf(msg, sizeof(msg), "Durchfahrt %s bestätigt – Einfahrt zu", entry_.id());
     entry_.close();
     updateOutputs();
-    entry_.setMessage("ok", msg);
+    entry_.setMessage(Severity::Ok, msg);
 }
 
 // ----------------------------------------------------------------------------
@@ -134,20 +141,20 @@ void GateController::onExitManual(const char* id) { doExit(true, id); }
 
 void GateController::doExit(bool manual, const char* plate) {
     if (exit_.isOpen()) {
-        exit_.setMessage("warn", "Ausfahrt ist noch offen – zuerst Durchfahrt bestätigen");
+        exit_.setMessage(Severity::Warn, "Ausfahrt ist noch offen – zuerst Durchfahrt bestätigen");
         return;
     }
     if (rejectIfBarrierBusy(exit_)) return;
     if (manual && plate[0] == '\0') {
-        exit_.setMessage("err", "Manuelle Abfertigung: bitte Ersatz-ID (z. B. MANUAL-1) eingeben");
+        exit_.setMessage(Severity::Err, "Manuelle Abfertigung: bitte Ersatz-ID (z. B. MANUAL-1) eingeben");
         return;
     }
 
-    char rid[RID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     newRid(rid, sizeof(rid));
     KasseReply reply{};
     if (!kasse_.checkExit(plate, manual, rid, reply)) {
-        exit_.setMessage("err", "Keine Verbindung zur Kasse – Ausfahrt bleibt geschlossen "
+        exit_.setMessage(Severity::Err, "Keine Verbindung zur Kasse – Ausfahrt bleibt geschlossen "
                                 "(Fail-safe). Bitte erneut versuchen.");
         return;
     }
@@ -157,7 +164,7 @@ void GateController::doExit(bool manual, const char* plate) {
         exit_.open(reply.id, manual, clock_.nowMs());
         updateOutputs();
         snprintf(msg, sizeof(msg), "Gute Fahrt %s – Ausfahrt offen", reply.id);
-        exit_.setMessage("ok", msg);
+        exit_.setMessage(Severity::Ok, msg);
         return;
     }
 
@@ -182,37 +189,37 @@ void GateController::doExit(bool manual, const char* plate) {
         default:
             snprintf(msg, sizeof(msg), "Ausfahrt verweigert: %s", reasonMessage(reply.reason));
     }
-    exit_.setMessage("err", msg);
+    exit_.setMessage(Severity::Err, msg);
 }
 
 void GateController::onExitPassed() {
     if (!exit_.isOpen()) {
-        exit_.setMessage("warn", "Schranke ist nicht offen – nichts zu bestätigen");
+        exit_.setMessage(Severity::Warn, "Schranke ist nicht offen – nichts zu bestätigen");
         return;
     }
 
     char id[cfg::ID_BUF_LEN];
-    strncpy(id, exit_.id(), sizeof(id));
+    copyString(id, exit_.id());
     const bool manual = exit_.manual();
     exit_.close();
     updateOutputs();
 
-    char rid[RID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     newRid(rid, sizeof(rid));
     char msg[160];
     if (kasse_.confirmExit(id, manual, rid)) {
         snprintf(msg, sizeof(msg), "Durchfahrt %s bestätigt – Ausfahrt zu", id);
-        exit_.setMessage("ok", msg);
+        exit_.setMessage(Severity::Ok, msg);
     } else {
         // Fahrzeug ist bereits durch – Meldung an die Kasse wird mit derselben
         // Request-ID nachgeholt.
-        strncpy(pendingExit_, id, sizeof(pendingExit_));
-        strncpy(pendingRid_, rid, sizeof(pendingRid_));
+        copyString(pendingExit_, id);
+        copyString(pendingRid_, rid);
         pendingExitManual_ = manual;
         snprintf(msg, sizeof(msg),
                  "Durchfahrt %s bestätigt – Ausfahrt zu. Kasse nicht erreichbar, Meldung wird wiederholt.",
                  id);
-        exit_.setMessage("warn", msg);
+        exit_.setMessage(Severity::Warn, msg);
     }
 }
 
@@ -232,19 +239,25 @@ void GateController::checkTimeouts() {
     if (entry_.timedOut(now)) {
         entry_.close();
         updateOutputs();
-        entry_.setMessage("warn", "Keine Durchfahrt innerhalb von 30 s – Einfahrt geschlossen");
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Keine Durchfahrt innerhalb von %lu s – Einfahrt geschlossen",
+                 GATE_TIMEOUT_S);
+        entry_.setMessage(Severity::Warn, msg);
     }
     if (exit_.timedOut(now)) {
         char id[cfg::ID_BUF_LEN];
-        strncpy(id, exit_.id(), sizeof(id));
+        copyString(id, exit_.id());
         const bool manual = exit_.manual();
         exit_.close();
         updateOutputs();
-        exit_.setMessage("warn",
-                         "Keine Durchfahrt innerhalb von 30 s – Ausfahrt geschlossen, "
-                         "Fahrzeug bleibt im Parkhaus");
+        char msg[128];
+        snprintf(msg, sizeof(msg),
+                 "Keine Durchfahrt innerhalb von %lu s – Ausfahrt geschlossen, "
+                 "Fahrzeug bleibt im Parkhaus",
+                 GATE_TIMEOUT_S);
+        exit_.setMessage(Severity::Warn, msg);
         // Nur fürs Protokoll; schlägt die Meldung fehl, ändert sich am Register nichts.
-        char rid[RID_LEN];
+        char rid[cfg::RID_BUF_LEN];
         newRid(rid, sizeof(rid));
         kasse_.abortExit(id, manual, rid);
     }

@@ -59,6 +59,11 @@ constexpr uint8_t PLATE_MAX_LEN = 10;
 // Speichergrösse für ein Kennzeichen / einen Ersatz-Identifikator inkl. '\0'.
 constexpr uint8_t ID_BUF_LEN = 16;
 constexpr const char* MANUAL_PREFIX = "MANUAL-";
+// Puffer für rohe Eingaben aus Formularen (Kennzeichen vor der Prüfung).
+// Längere Eingaben werden gekürzt und anschliessend als ungültig erkannt.
+constexpr uint8_t INPUT_BUF_LEN = 48;
+// Speichergrösse für eine Request-ID inkl. '\0' (siehe ReplayCache.h).
+constexpr uint8_t RID_BUF_LEN = 32;
 
 // ------------------------------- Netzwerk -----------------------------------
 // Pico 1 (Kasse) spannt ein eigenes WLAN auf, Pico 2 und der Laptop/das

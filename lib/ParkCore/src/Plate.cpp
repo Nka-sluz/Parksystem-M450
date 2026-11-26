@@ -3,6 +3,8 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "StringUtil.h"
+
 namespace park {
 
 namespace {
@@ -88,10 +90,7 @@ void sanitizeForLog(const char* raw, char* out, size_t outLen) {
     while (o > 0 && out[o - 1] == ' ') --o;
     out[o] = '\0';
 
-    if (o == 0) {
-        strncpy(out, "(leer)", outLen - 1);
-        out[outLen - 1] = '\0';
-    }
+    if (o == 0) copyString(out, outLen, "(leer)");
 }
 
 }  // namespace park

@@ -103,7 +103,7 @@ void testEntryDenied() {
     t.kasse.reply = KasseStub::deny(Reason::Duplicate, "ZH-100001");  // TC-03
     t.gates.onEntryPlate("ZH-100001");
     CHECK_STR(t.gates.entryGate().message(), "ZH-100001: bereits eingefahren – Schranke bleibt geschlossen");
-    CHECK_STR(t.gates.entryGate().messageClass(), "err");
+    CHECK(t.gates.entryGate().severity() == park::Severity::Err);
 
     t.kasse.reply = KasseStub::deny(Reason::Invalid, "ZH-!!??");  // TC-06/07
     t.gates.onEntryPlate("ZH-!!??");
@@ -216,7 +216,7 @@ void testPendingExitRetried() {
     gates.onExitPassed();
     CHECK(!gates.exitGate().isOpen());  // Fahrzeug ist durch, Schranke trotzdem zu
     CHECK_STR(gates.pendingExit(), "ZH-100001");
-    CHECK_STR(gates.exitGate().messageClass(), "warn");
+    CHECK(gates.exitGate().severity() == park::Severity::Warn);
     char firstRid[32];
     snprintf(firstRid, sizeof(firstRid), "%s", kasse.lastConfirmRid);
     CHECK_STR(firstRid, "p2-0000002a-2");

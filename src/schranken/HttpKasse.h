@@ -14,6 +14,7 @@
 #include "Config.h"
 #include "Kasse.h"
 #include "Protocol.h"
+#include "StringUtil.h"
 
 class HttpKasse : public park::Kasse {
 public:
@@ -86,9 +87,7 @@ private:
 
         bool ok = false;
         if (code == 200) {
-            const String text = http.getString();
-            strncpy(resp, text.c_str(), respLen - 1);
-            resp[respLen - 1] = '\0';
+            park::copyString(resp, respLen, http.getString().c_str());
             // Eine Antwort ohne result-Feld gilt als abgebrochen.
             char result[16];
             ok = proto::getField(resp, proto::F_RESULT, result, sizeof(result));

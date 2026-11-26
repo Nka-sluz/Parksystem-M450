@@ -221,12 +221,12 @@ void handleUiState() {
 }
 
 // Baut die JSON-Antwort für Gebührenabfrage und Zahlung.
-void feeJson(char* out, size_t len, bool ok, const char* cls, const char* msg,
+void feeJson(char* out, size_t len, bool ok, park::Severity severity, const char* msg,
              const park::FeeResult* fee) {
     char m[200];
     park::jsonEscape(msg, m, sizeof(m));
     int n = snprintf(out, len, "{\"ok\":%s,\"cls\":\"%s\",\"msg\":\"%s\",\"fee\":", ok ? "true" : "false",
-                     cls, m);
+                     cssClass(severity), m);
     if (n < 0 || static_cast<size_t>(n) >= len) return;
     if (fee == nullptr || !fee->ok) {
         snprintf(out + n, len - n, "null}");
@@ -240,37 +240,37 @@ void feeJson(char* out, size_t len, bool ok, const char* cls, const char* msg,
 }
 
 void handleUiFee() {
-    char plate[48];
+    char plate[cfg::INPUT_BUF_LEN];
     readArg(server, "plate", plate, sizeof(plate));
     const park::FeeResult fee = parking.queryFee(plate);
 
     char msg[120];
-    const char* cls;
+    park::Severity severity;
     if (!fee.ok) {
-        cls = "err";
+        severity = park::Severity::Err;
         snprintf(msg, sizeof(msg), "%s", park::reasonMessage(fee.reason));
     } else if (fee.due == 0) {
-        cls = "ok";
+        severity = park::Severity::Ok;
         snprintf(msg, sizeof(msg), "Offener Betrag: CHF 0.00 – nichts zu bezahlen");
     } else {
-        cls = "warn";
+        severity = park::Severity::Warn;
         snprintf(msg, sizeof(msg), "Offener Betrag: CHF %s", money(fee.due).s);
     }
 
     char body[640];
-    feeJson(body, sizeof(body), fee.ok, cls, msg, &fee);
+    feeJson(body, sizeof(body), fee.ok, severity, msg, &fee);
     sendAndClose(server, 200, "application/json", body);
 }
 
 void handleUiPay() {
-    char rid[park::ReplayCache<1, 1>::ID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     readArg(server, proto::P_RID, rid, sizeof(rid));
     if (const char* cached = payReplay.find(rid)) {
         sendAndClose(server, 200, "application/json", cached);
         return;
     }
 
-    char plate[48];
+    char plate[cfg::INPUT_BUF_LEN];
     char amountText[24];
     readArg(server, "plate", plate, sizeof(plate));
     readArg(server, "amount", amountText, sizeof(amountText));
@@ -279,14 +279,14 @@ void handleUiPay() {
     cfg::Money tendered = 0;
     const bool hasTendered = amountText[0] != '\0';
     if (hasTendered && !park::parseMoney(amountText, tendered)) {
-        feeJson(body, sizeof(body), false, "err", "Betrag ungültig", nullptr);
+        feeJson(body, sizeof(body), false, park::Severity::Err, "Betrag ungültig", nullptr);
         sendAndClose(server, 200, "application/json", body);
         return;
     }
 
     const park::PaymentResult pay = parking.pay(plate, hasTendered, tendered);
     char msg[120];
-    const char* cls = pay.ok ? "ok" : "err";
+    const park::Severity severity = pay.ok ? park::Severity::Ok : park::Severity::Err;
     if (pay.ok && pay.reason == park::Reason::NothingDue) {
         snprintf(msg, sizeof(msg), "nichts zu bezahlen – Status: bezahlt");
     } else if (pay.ok) {
@@ -299,7 +299,7 @@ void handleUiPay() {
     }
 
     const park::FeeResult fee = parking.queryFee(plate);
-    feeJson(body, sizeof(body), pay.ok, cls, msg, &fee);
+    feeJson(body, sizeof(body), pay.ok, severity, msg, &fee);
     payReplay.store(rid, body);
     sendAndClose(server, 200, "application/json", body);
 }
@@ -388,14 +388,14 @@ void answerApi(const char* rid, const char* body) {
 }
 
 void handleApiEntry() {
-    char rid[park::ReplayCache<1, 1>::ID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     if (replayIfKnown(rid, sizeof(rid))) return;
 
     park::EntryResult r;
     if (isManualRequest()) {
         r = parking.requestManualEntry();
     } else if (server.hasArg(proto::P_PLATE)) {
-        char plate[48];
+        char plate[cfg::INPUT_BUF_LEN];
         readArg(server, proto::P_PLATE, plate, sizeof(plate));
         r = parking.requestEntry(plate);
     } else {
@@ -411,13 +411,13 @@ void handleApiEntry() {
 }
 
 void handleApiExitCheck() {
-    char rid[park::ReplayCache<1, 1>::ID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     if (replayIfKnown(rid, sizeof(rid))) return;
     if (!server.hasArg(proto::P_PLATE)) {
         sendApi(400, "result=ERROR\nreason=MISSING_PLATE\n");
         return;
     }
-    char plate[48];
+    char plate[cfg::INPUT_BUF_LEN];
     readArg(server, proto::P_PLATE, plate, sizeof(plate));
     const park::ExitResult r = parking.requestExit(plate, isManualRequest());
 
@@ -430,13 +430,13 @@ void handleApiExitCheck() {
 }
 
 void handleApiExitConfirm() {
-    char rid[park::ReplayCache<1, 1>::ID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     if (replayIfKnown(rid, sizeof(rid))) return;
     if (!server.hasArg(proto::P_PLATE)) {
         sendApi(400, "result=ERROR\nreason=MISSING_PLATE\n");
         return;
     }
-    char plate[48];
+    char plate[cfg::INPUT_BUF_LEN];
     readArg(server, proto::P_PLATE, plate, sizeof(plate));
     const park::Reason reason = parking.confirmExit(plate, isManualRequest());
 
@@ -448,13 +448,13 @@ void handleApiExitConfirm() {
 }
 
 void handleApiExitAbort() {
-    char rid[park::ReplayCache<1, 1>::ID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     if (replayIfKnown(rid, sizeof(rid))) return;
     if (!server.hasArg(proto::P_PLATE)) {
         sendApi(400, "result=ERROR\nreason=MISSING_PLATE\n");
         return;
     }
-    char plate[48];
+    char plate[cfg::INPUT_BUF_LEN];
     readArg(server, proto::P_PLATE, plate, sizeof(plate));
     parking.abortExit(plate, isManualRequest());
     answerApi(rid, "result=OK\n");

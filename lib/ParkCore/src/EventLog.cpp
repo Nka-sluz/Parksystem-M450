@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "Format.h"
+#include "StringUtil.h"
 
 namespace park {
 
@@ -111,8 +112,7 @@ void EventLog::add(uint32_t nowMs, EventType type, const char* id, Reason reason
     e.manual = manual;
     e.hasAmount = hasAmount;
     e.amount = amount;
-    strncpy(e.id, id != nullptr ? id : "", sizeof(e.id) - 1);
-    e.id[sizeof(e.id) - 1] = '\0';
+    copyString(e.id, id);
 }
 
 const LogEntry& EventLog::at(size_t i) const { return entries_[(head_ + i) % cfg::LOG_CAPACITY]; }

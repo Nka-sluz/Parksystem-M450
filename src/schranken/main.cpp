@@ -48,7 +48,7 @@ park::GateController gates(barriers[0], barriers[cfg::SERVO_COUNT - 1], led, kas
 park::ReplayCache<6, 320> actionReplay;
 
 // Meldung im Bereich "Status" (Schranken-Test, Servo-Fehler).
-const char* sysCls = "ok";
+park::Severity sysSeverity = park::Severity::Ok;
 char sysMessage[200] = "";
 
 uint32_t lastStatusPollMs = 0;
@@ -57,10 +57,9 @@ uint32_t linkLostSinceMs = 0;  // 0 = WLAN-Link vorhanden
 
 IPAddress toIp(const uint8_t (&a)[4]) { return IPAddress(a[0], a[1], a[2], a[3]); }
 
-void setSysMessage(const char* cls, const char* text) {
-    sysCls = cls;
-    strncpy(sysMessage, text, sizeof(sysMessage) - 1);
-    sysMessage[sizeof(sysMessage) - 1] = '\0';
+void setSysMessage(park::Severity severity, const char* text) {
+    sysSeverity = severity;
+    park::copyString(sysMessage, text);
 }
 
 // Servo der Fahrspur (für die Anzeige "Servo-Ausgang bereit").
@@ -71,12 +70,13 @@ bool laneServoOk(const park::Gate& g) {
 // Öffnet und schliesst alle Schranken einmal (Verdrahtung prüfen).
 void runServoTest() {
     if (gates.anyOpen()) {
-        setSysMessage("warn", "Test nicht möglich: eine Schranke ist gerade offen.");
+        setSysMessage(park::Severity::Warn, "Test nicht möglich: eine Schranke ist gerade offen.");
         return;
     }
     for (const ServoBarrier& b : barriers) {
         if (!b.ok()) {
-            setSysMessage("err", "Servo-Ausgang konnte nicht eingerichtet werden – Pico 2 neu starten.");
+            setSysMessage(park::Severity::Err,
+                          "Servo-Ausgang konnte nicht eingerichtet werden – Pico 2 neu starten.");
             return;
         }
     }
@@ -101,7 +101,7 @@ void runServoTest() {
                  "(Einfahrt GP%u, Ausfahrt GP%u). Hat sich ein Servo nicht bewegt, Verdrahtung prüfen.",
                  SERVO_PINS[0], SERVO_PINS[1]);
     }
-    setSysMessage("ok", msg);
+    setSysMessage(park::Severity::Ok, msg);
 }
 
 // ----------------------------------------------------------------------------
@@ -109,7 +109,7 @@ void runServoTest() {
 // ----------------------------------------------------------------------------
 
 void handleAction() {
-    char rid[park::ReplayCache<1, 1>::ID_LEN];
+    char rid[cfg::RID_BUF_LEN];
     readArg(server, proto::P_RID, rid, sizeof(rid));
     if (const char* cached = actionReplay.find(rid)) {
         sendAndClose(server, 200, "application/json", cached);
@@ -117,11 +117,11 @@ void handleAction() {
     }
 
     char action[16];
-    char plate[48];
+    char plate[cfg::INPUT_BUF_LEN];
     readArg(server, "action", action, sizeof(action));
     readArg(server, proto::P_PLATE, plate, sizeof(plate));
 
-    const char* cls = "err";
+    park::Severity severity = park::Severity::Err;
     const char* msg = "Unbekannte Aktion";
     const park::Gate* lane = nullptr;
     if (strcmp(action, "entry") == 0) {
@@ -144,11 +144,11 @@ void handleAction() {
         lane = &gates.exitGate();
     } else if (strcmp(action, "servoTest") == 0) {
         runServoTest();
-        cls = sysCls;
+        severity = sysSeverity;
         msg = sysMessage;
     }
     if (lane != nullptr) {
-        cls = lane->messageClass();
+        severity = lane->severity();
         msg = lane->message();
     }
 
@@ -156,7 +156,7 @@ void handleAction() {
     park::jsonEscape(msg, escaped, sizeof(escaped));
     char body[320];
     snprintf(body, sizeof(body), "{\"ok\":%s,\"cls\":\"%s\",\"msg\":\"%s\"}",
-             strcmp(cls, "ok") == 0 ? "true" : "false", cls, escaped);
+             severity == park::Severity::Ok ? "true" : "false", cssClass(severity), escaped);
     actionReplay.store(rid, body);
     sendAndClose(server, 200, "application/json", body);
 }
@@ -291,7 +291,7 @@ void gateJson(WebOut& out, const park::Gate& g, uint32_t now) {
     out.printf("{\"open\":%s,\"servo\":%s,\"left\":%lu", g.isOpen() ? "true" : "false",
                laneServoOk(g) ? "true" : "false",
                static_cast<unsigned long>((g.remainingMs(now) + 999) / 1000));
-    out.field("id", g.id()).field("msg", g.message()).field("cls", g.messageClass()).raw("}");
+    out.field("id", g.id()).field("msg", g.message()).field("cls", cssClass(g.severity())).raw("}");
 }
 
 void handleState() {
@@ -305,7 +305,7 @@ void handleState() {
     out.printf(",\"free\":%u,\"freeKnown\":%s,\"capacity\":%u,\"kasse\":%s", kasse.freeSpaces(),
                kasse.freeKnown() ? "true" : "false", kasse.capacity(), kasse.online() ? "true" : "false");
     out.field("pending", gates.pendingExit());
-    out.raw(",\"sys\":{").field("msg", sysMessage, true).field("cls", sysCls).raw("}}");
+    out.raw(",\"sys\":{").field("msg", sysMessage, true).field("cls", cssClass(sysSeverity)).raw("}}");
 }
 
 void handleNotFound() { sendAndClose(server, 404, "text/plain; charset=utf-8", "Nicht gefunden\n"); }
@@ -365,7 +365,7 @@ void setup() {
     }
     // Selbsttest beim Start: Schranke(n) öffnen und schliessen einmal.
     runServoTest();
-    setSysMessage(allServosOk ? "ok" : "err",
+    setSysMessage(allServosOk ? park::Severity::Ok : park::Severity::Err,
                   allServosOk ? "Selbsttest beim Start ausgeführt (Schranke kurz geöffnet)."
                               : "Servo-Ausgang konnte nicht eingerichtet werden.");
 

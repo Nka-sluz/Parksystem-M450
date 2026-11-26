@@ -9,18 +9,19 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "Config.h"
+#include "StringUtil.h"
+
 namespace park {
 
 template <size_t N, size_t BodyLen>
 class ReplayCache {
 public:
-    static constexpr size_t ID_LEN = 32;
-
     // Gespeicherte Antwort zur ID oder nullptr. Leere IDs werden nie gefunden.
     const char* find(const char* rid) const {
         if (rid == nullptr || rid[0] == '\0') return nullptr;
         for (const auto& e : entries_) {
-            if (e.used && strncmp(e.rid, rid, ID_LEN - 1) == 0) return e.body;
+            if (e.used && strncmp(e.rid, rid, cfg::RID_BUF_LEN - 1) == 0) return e.body;
         }
         return nullptr;
     }
@@ -31,21 +32,16 @@ public:
         Entry& e = entries_[next_];
         next_ = (next_ + 1) % N;
         e.used = true;
-        copy(e.rid, rid, ID_LEN);
-        copy(e.body, body, BodyLen);
+        copyString(e.rid, rid);
+        copyString(e.body, body);
     }
 
 private:
     struct Entry {
         bool used;
-        char rid[ID_LEN];
+        char rid[cfg::RID_BUF_LEN];
         char body[BodyLen];
     };
-
-    static void copy(char* dst, const char* src, size_t len) {
-        strncpy(dst, src != nullptr ? src : "", len - 1);
-        dst[len - 1] = '\0';
-    }
 
     Entry entries_[N] = {};
     size_t next_ = 0;

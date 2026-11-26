@@ -118,7 +118,7 @@ public:
     int requests = 0;
     int confirms = 0;
     int aborts = 0;
-    char lastConfirmRid[32] = "";
+    char lastConfirmRid[cfg::RID_BUF_LEN] = "";
 
     bool requestEntry(const char*, const char*, park::KasseReply& r) override { return answer(r); }
     bool requestManualEntry(const char*, park::KasseReply& r) override { return answer(r); }

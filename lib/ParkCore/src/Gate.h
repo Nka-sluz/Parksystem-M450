@@ -4,9 +4,10 @@
 // der GateController (siehe Barrier.h).
 
 #include <stdint.h>
-#include <string.h>
 
 #include "Config.h"
+#include "Severity.h"
+#include "StringUtil.h"
 
 namespace park {
 
@@ -15,8 +16,7 @@ public:
     explicit Gate(const char* name) : name_(name) {}
 
     void open(const char* id, bool manual, uint32_t nowMs) {
-        strncpy(id_, id, sizeof(id_) - 1);
-        id_[sizeof(id_) - 1] = '\0';
+        copyString(id_, id);
         manual_ = manual;
         openedAtMs_ = nowMs;
         open_ = true;
@@ -39,12 +39,11 @@ public:
     bool manual() const { return manual_; }
 
     // Letzte Meldung für die Weboberfläche.
-    void setMessage(const char* cls, const char* text) {
-        cls_ = cls;
-        strncpy(message_, text, sizeof(message_) - 1);
-        message_[sizeof(message_) - 1] = '\0';
+    void setMessage(Severity severity, const char* text) {
+        severity_ = severity;
+        copyString(message_, text);
     }
-    const char* messageClass() const { return cls_; }
+    Severity severity() const { return severity_; }
     const char* message() const { return message_; }
 
 private:
@@ -53,7 +52,7 @@ private:
     bool manual_ = false;
     uint32_t openedAtMs_ = 0;
     char id_[cfg::ID_BUF_LEN] = "";
-    const char* cls_ = "ok";
+    Severity severity_ = Severity::Ok;
     char message_[160] = "";
 };
 

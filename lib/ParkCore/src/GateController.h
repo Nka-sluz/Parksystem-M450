@@ -23,8 +23,6 @@ namespace park {
 
 class GateController {
 public:
-    static constexpr size_t RID_LEN = 32;
-
     GateController(Barrier& entryBarrier, Barrier& exitBarrier, Lamp& lamp, Kasse& kasse,
                    const Clock& clock);
 
@@ -78,7 +76,7 @@ private:
     uint32_t ridCounter_ = 0;
     char pendingExit_[cfg::ID_BUF_LEN] = "";
     bool pendingExitManual_ = false;
-    char pendingRid_[RID_LEN] = "";
+    char pendingRid_[cfg::RID_BUF_LEN] = "";
 };
 
 }  // namespace park

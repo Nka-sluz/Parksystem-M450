@@ -7,6 +7,19 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "Severity.h"
+#include "StringUtil.h"
+
+// CSS-Klasse einer Meldung (.msg.ok / .msg.warn / .msg.err in WebStyle.h).
+inline const char* cssClass(park::Severity severity) {
+    switch (severity) {
+        case park::Severity::Ok: return "ok";
+        case park::Severity::Warn: return "warn";
+        case park::Severity::Err: return "err";
+    }
+    return "err";
+}
+
 // Schliesst die Verbindung nach einer Antwort sofort. Der WebServer bedient
 // nur eine Verbindung gleichzeitig und würde sonst bis zu 5 s warten, bis der
 // Browser die Verbindung schliesst – in dieser Zeit wären alle anderen
@@ -121,7 +134,5 @@ inline void readArg(WebServer& server, const char* name, char* out, size_t outLe
     if (outLen == 0) return;
     out[0] = '\0';
     if (!server.hasArg(name)) return;
-    const String v = server.arg(name);
-    strncpy(out, v.c_str(), outLen - 1);
-    out[outLen - 1] = '\0';
+    park::copyString(out, outLen, server.arg(name).c_str());
 }

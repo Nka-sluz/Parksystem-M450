@@ -402,6 +402,8 @@ lib/ParkCore/src/         hardwareunabhängige Logik
   Protocol.*              HTTP-Protokoll Pico 2 ↔ Pico 1
   Format.*                Beträge/Zeiten formatieren
   ReplayCache.h           Antworten zu Request-IDs (Wiederholungen ohne Doppelbuchung)
+  Severity.h              Schwere einer Meldung (ok / Warnung / Fehler)
+  StringUtil.h            copyString(): sicheres Kopieren in feste Puffer
 src/kasse/main.cpp        Firmware Pico 1
 src/schranken/            Firmware Pico 2
   main.cpp                Verdrahtung + Weboberfläche

@@ -4,20 +4,16 @@
 #include <string.h>
 
 #include "Plate.h"
+#include "StringUtil.h"
 
 namespace park {
 
 namespace {
 
-void copyId(char* dst, const char* src) {
-    strncpy(dst, src, cfg::ID_BUF_LEN - 1);
-    dst[cfg::ID_BUF_LEN - 1] = '\0';
-}
-
 // Für Protokolleinträge zu ungültigen Eingaben.
 void logIdFor(const char* raw, PlateCheck check, const char* normalized, char* out) {
     if (check == PlateCheck::Ok) {
-        copyId(out, normalized);
+        copyString(out, cfg::ID_BUF_LEN, normalized);
     } else {
         sanitizeForLog(raw, out, cfg::ID_BUF_LEN);
     }
@@ -80,7 +76,7 @@ void ParkingSystem::registerVehicle(Vehicle& v, const char* id, bool manual, uin
     v.used = true;
     v.state = VehicleState::Inside;
     v.manual = manual;
-    copyId(v.id, id);
+    copyString(v.id, id);
     v.entryMs = nowMs;
 }
 
@@ -124,7 +120,7 @@ EntryResult ParkingSystem::requestManualEntry() {
     EntryResult r{};
     if (freeSpaces() == 0) {
         r.reason = Reason::Full;
-        copyId(r.id, "MANUAL");
+        copyString(r.id, "MANUAL");
         log_.add(nowMs, EventType::EntryDenied, r.id, r.reason, true);
         return r;
     }
@@ -135,13 +131,13 @@ EntryResult ParkingSystem::requestManualEntry() {
     Vehicle* slot = allocate(id);
     if (slot == nullptr) {
         r.reason = Reason::Full;
-        copyId(r.id, "MANUAL");
+        copyString(r.id, "MANUAL");
         log_.add(nowMs, EventType::EntryDenied, r.id, r.reason, true);
         return r;
     }
     ++manualCounter_;
     registerVehicle(*slot, id, true, nowMs);
-    copyId(r.id, id);
+    copyString(r.id, id);
     r.granted = true;
     log_.add(nowMs, EventType::Entry, r.id, Reason::None, true);
     return r;
@@ -162,7 +158,7 @@ FeeResult ParkingSystem::queryFee(const char* rawId) const {
         r.reason = Reason::Invalid;
         return r;
     }
-    copyId(r.id, id);
+    copyString(r.id, id);
 
     const Vehicle* v = find(id);
     if (v == nullptr) {
@@ -193,7 +189,7 @@ PaymentResult ParkingSystem::pay(const char* rawId, bool hasTendered, cfg::Money
         r.reason = Reason::Invalid;
         return r;
     }
-    copyId(r.id, id);
+    copyString(r.id, id);
 
     Vehicle* v = find(id);
     if (v == nullptr) {
