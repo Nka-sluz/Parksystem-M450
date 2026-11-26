@@ -2,7 +2,7 @@
 
 #include <stdio.h>
 
-#include "Format.h"
+#include "GateMessages.h"
 #include "StringUtil.h"
 
 namespace park {
@@ -55,11 +55,8 @@ bool GateController::rejectIfBarrierBusy(Gate& lane) {
     if (!sharedBarrier()) return false;
     const Gate& other = &lane == &entry_ ? exit_ : entry_;
     if (!other.isOpen()) return false;
-    char msg[160];
-    snprintf(msg, sizeof(msg),
-             "Schranke gerade für die %s von %s offen – bitte warten, bis dort die Durchfahrt "
-             "bestätigt ist",
-             other.name(), other.id());
+    char msg[Gate::MESSAGE_LEN];
+    barrierBusyMessage(other, msg, sizeof(msg));
     lane.setMessage(Severity::Warn, msg);
     return true;
 }
@@ -84,39 +81,21 @@ void GateController::doEntry(bool manual, const char* plate) {
     const bool answered = manual ? kasse_.requestManualEntry(rid, reply)
                                  : kasse_.requestEntry(plate, rid, reply);
     if (!answered) {
-        entry_.setMessage(Severity::Err, "Keine Verbindung zur Kasse – Schranke bleibt geschlossen. "
-                                 "Bitte erneut versuchen.");
+        entry_.setMessage(Severity::Err,
+                          "Keine Verbindung zur Kasse – Schranke bleibt geschlossen. "
+                          "Bitte erneut versuchen.");
         return;
     }
 
-    char msg[160];
+    char msg[Gate::MESSAGE_LEN];
     if (reply.accepted) {
         entry_.open(reply.id, manual, clock_.nowMs());
         updateOutputs();
-        if (manual) {
-            snprintf(msg, sizeof(msg), "Manuelle Abfertigung: Ersatz-ID %s (bitte notieren) – Einfahrt offen",
-                     reply.id);
-        } else {
-            snprintf(msg, sizeof(msg), "Willkommen %s – Einfahrt offen", reply.id);
-        }
+        entryGrantedMessage(reply, manual, msg, sizeof(msg));
         entry_.setMessage(Severity::Ok, msg);
         return;
     }
-
-    switch (reply.reason) {
-        case Reason::Invalid:
-            snprintf(msg, sizeof(msg),
-                     "Kennzeichen ungültig – Schranke bleibt geschlossen. Manuelle Abfertigung möglich.");
-            break;
-        case Reason::Duplicate:
-            snprintf(msg, sizeof(msg), "%s: bereits eingefahren – Schranke bleibt geschlossen", reply.id);
-            break;
-        case Reason::Full:
-            snprintf(msg, sizeof(msg), "Parkhaus voll – Schranke bleibt geschlossen");
-            break;
-        default:
-            snprintf(msg, sizeof(msg), "Einfahrt verweigert: %s", reasonMessage(reply.reason));
-    }
+    entryDeniedMessage(reply, msg, sizeof(msg));
     entry_.setMessage(Severity::Err, msg);
 }
 
@@ -125,7 +104,7 @@ void GateController::onEntryPassed() {
         entry_.setMessage(Severity::Warn, "Schranke ist nicht offen – nichts zu bestätigen");
         return;
     }
-    char msg[96];
+    char msg[Gate::MESSAGE_LEN];
     snprintf(msg, sizeof(msg), "Durchfahrt %s bestätigt – Einfahrt zu", entry_.id());
     entry_.close();
     updateOutputs();
@@ -139,13 +118,13 @@ void GateController::onEntryPassed() {
 void GateController::onExitPlate(const char* plate) { doExit(false, plate); }
 void GateController::onExitManual(const char* id) { doExit(true, id); }
 
-void GateController::doExit(bool manual, const char* plate) {
+void GateController::doExit(bool manual, const char* id) {
     if (exit_.isOpen()) {
         exit_.setMessage(Severity::Warn, "Ausfahrt ist noch offen – zuerst Durchfahrt bestätigen");
         return;
     }
     if (rejectIfBarrierBusy(exit_)) return;
-    if (manual && plate[0] == '\0') {
+    if (manual && id[0] == '\0') {
         exit_.setMessage(Severity::Err, "Manuelle Abfertigung: bitte Ersatz-ID (z. B. MANUAL-1) eingeben");
         return;
     }
@@ -153,42 +132,22 @@ void GateController::doExit(bool manual, const char* plate) {
     char rid[cfg::RID_BUF_LEN];
     newRid(rid, sizeof(rid));
     KasseReply reply{};
-    if (!kasse_.checkExit(plate, manual, rid, reply)) {
-        exit_.setMessage(Severity::Err, "Keine Verbindung zur Kasse – Ausfahrt bleibt geschlossen "
-                                "(Fail-safe). Bitte erneut versuchen.");
+    if (!kasse_.checkExit(id, manual, rid, reply)) {
+        exit_.setMessage(Severity::Err,
+                         "Keine Verbindung zur Kasse – Ausfahrt bleibt geschlossen "
+                         "(Fail-safe). Bitte erneut versuchen.");
         return;
     }
 
-    char msg[160];
+    char msg[Gate::MESSAGE_LEN];
     if (reply.accepted) {
         exit_.open(reply.id, manual, clock_.nowMs());
         updateOutputs();
-        snprintf(msg, sizeof(msg), "Gute Fahrt %s – Ausfahrt offen", reply.id);
+        exitGrantedMessage(reply, msg, sizeof(msg));
         exit_.setMessage(Severity::Ok, msg);
         return;
     }
-
-    char due[16];
-    formatMoney(reply.due, due, sizeof(due));
-    switch (reply.reason) {
-        case Reason::Unpaid:
-            snprintf(msg, sizeof(msg), "Bitte zuerst bezahlen – offener Betrag CHF %s (%s)", due, reply.id);
-            break;
-        case Reason::Unknown:
-            snprintf(msg, sizeof(msg),
-                     "%s ist nicht im Register – bitte manuelle Abfertigung "
-                     "(Ersatz-ID eingeben oder Personal rufen)",
-                     reply.id);
-            break;
-        case Reason::Exited:
-            snprintf(msg, sizeof(msg), "%s ist bereits ausgefahren – bitte manuelle Abfertigung", reply.id);
-            break;
-        case Reason::Invalid:
-            snprintf(msg, sizeof(msg), "Kennzeichen ungültig – bitte manuelle Abfertigung");
-            break;
-        default:
-            snprintf(msg, sizeof(msg), "Ausfahrt verweigert: %s", reasonMessage(reply.reason));
-    }
+    exitDeniedMessage(reply, msg, sizeof(msg));
     exit_.setMessage(Severity::Err, msg);
 }
 
@@ -206,7 +165,7 @@ void GateController::onExitPassed() {
 
     char rid[cfg::RID_BUF_LEN];
     newRid(rid, sizeof(rid));
-    char msg[160];
+    char msg[Gate::MESSAGE_LEN];
     if (kasse_.confirmExit(id, manual, rid)) {
         snprintf(msg, sizeof(msg), "Durchfahrt %s bestätigt – Ausfahrt zu", id);
         exit_.setMessage(Severity::Ok, msg);
@@ -239,7 +198,7 @@ void GateController::checkTimeouts() {
     if (entry_.timedOut(now)) {
         entry_.close();
         updateOutputs();
-        char msg[96];
+        char msg[Gate::MESSAGE_LEN];
         snprintf(msg, sizeof(msg), "Keine Durchfahrt innerhalb von %lu s – Einfahrt geschlossen",
                  GATE_TIMEOUT_S);
         entry_.setMessage(Severity::Warn, msg);
@@ -250,7 +209,7 @@ void GateController::checkTimeouts() {
         const bool manual = exit_.manual();
         exit_.close();
         updateOutputs();
-        char msg[128];
+        char msg[Gate::MESSAGE_LEN];
         snprintf(msg, sizeof(msg),
                  "Keine Durchfahrt innerhalb von %lu s – Ausfahrt geschlossen, "
                  "Fahrzeug bleibt im Parkhaus",

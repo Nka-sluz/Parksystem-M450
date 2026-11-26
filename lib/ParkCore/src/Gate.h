@@ -3,6 +3,7 @@
 // Kennzeichen, Timeout und letzte Meldung. Die physische Schranke dazu bewegt
 // der GateController (siehe Barrier.h).
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "Config.h"
@@ -13,6 +14,9 @@ namespace park {
 
 class Gate {
 public:
+    // Speichergrösse einer Meldung inkl. '\0'; längere Texte werden gekürzt.
+    static constexpr size_t MESSAGE_LEN = 160;
+
     explicit Gate(const char* name) : name_(name) {}
 
     void open(const char* id, bool manual, uint32_t nowMs) {
@@ -53,7 +57,7 @@ private:
     uint32_t openedAtMs_ = 0;
     char id_[cfg::ID_BUF_LEN] = "";
     Severity severity_ = Severity::Ok;
-    char message_[160] = "";
+    char message_[MESSAGE_LEN] = "";
 };
 
 }  // namespace park

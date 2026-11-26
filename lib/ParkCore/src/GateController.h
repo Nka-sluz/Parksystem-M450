@@ -54,7 +54,7 @@ public:
 
 private:
     void doEntry(bool manual, const char* plate);
-    void doExit(bool manual, const char* plate);
+    void doExit(bool manual, const char* id);
     bool rejectIfBarrierBusy(Gate& lane);
     static void setBarrier(Barrier& barrier, bool& isOpen, bool open);
     void updateOutputs();

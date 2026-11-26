@@ -396,6 +396,7 @@ lib/ParkCore/src/         hardwareunabhängige Logik
   Clock.h, Barrier.h,     Schnittstellen zu Zeit, Schranke, LED und Kasse
   Lamp.h, Kasse.h
   GateController.*        Logik Pico 2: Ein-/Ausfahrt, Timeout, Fail-safe
+  GateMessages.*          Texte der Meldungen an Ein- und Ausfahrt
   Gate.h                  Zustand einer Fahrspur (offen/zu, Kennzeichen, Meldung)
   Plate.*                 Kennzeichenprüfung
   Tariff.*                Gebührenberechnung
