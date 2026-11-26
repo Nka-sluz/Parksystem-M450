@@ -117,19 +117,19 @@ EntryResult ParkingSystem::requestEntry(const char* rawPlate) {
     }
 
     if (r.reason != Reason::None) {
-        log_.add(nowMs, EventType::EntryDenied, r.id, r.reason);
+        log_.add(nowMs, LogEvent(EventType::EntryDenied, r.id).reason(r.reason));
         return r;
     }
 
     Vehicle* slot = allocate(plate);
     if (slot == nullptr) {  // kann wegen REGISTER_SIZE > CAPACITY nicht auftreten
         r.reason = Reason::Full;
-        log_.add(nowMs, EventType::EntryDenied, r.id, r.reason);
+        log_.add(nowMs, LogEvent(EventType::EntryDenied, r.id).reason(r.reason));
         return r;
     }
     registerVehicle(*slot, plate, false, nowMs);
     r.granted = true;
-    log_.add(nowMs, EventType::Entry, r.id);
+    log_.add(nowMs, LogEvent(EventType::Entry, r.id));
     return r;
 }
 
@@ -137,7 +137,7 @@ EntryResult ParkingSystem::denyManualEntry(uint32_t nowMs) {
     EntryResult r{};
     r.reason = Reason::Full;
     copyString(r.id, "MANUAL");
-    log_.add(nowMs, EventType::EntryDenied, r.id, r.reason, true);
+    log_.add(nowMs, LogEvent(EventType::EntryDenied, r.id).reason(r.reason).manual());
     return r;
 }
 
@@ -156,7 +156,7 @@ EntryResult ParkingSystem::requestManualEntry() {
     EntryResult r{};
     r.granted = true;
     copyString(r.id, id);
-    log_.add(nowMs, EventType::Entry, r.id, Reason::None, true);
+    log_.add(nowMs, LogEvent(EventType::Entry, r.id).manual());
     return r;
 }
 
@@ -207,7 +207,10 @@ PaymentResult ParkingSystem::pay(const char* rawId, bool hasTendered, cfg::Money
         if (!inGrace(*v, nowMs)) {
             v->hasPaid = true;
             v->paidAtMs = nowMs;
-            log_.add(nowMs, EventType::Payment, v->id, Reason::NothingDue, v->manual, true, 0);
+            log_.add(nowMs, LogEvent(EventType::Payment, v->id)
+                                .reason(Reason::NothingDue)
+                                .manual(v->manual)
+                                .amount(0));
         }
         return r;
     }
@@ -226,7 +229,7 @@ PaymentResult ParkingSystem::pay(const char* rawId, bool hasTendered, cfg::Money
     r.ok = true;
     r.amount = due;
     r.change = hasTendered ? tendered - due : 0;
-    log_.add(nowMs, EventType::Payment, v->id, Reason::None, v->manual, true, due);
+    log_.add(nowMs, LogEvent(EventType::Payment, v->id).manual(v->manual).amount(due));
     return r;
 }
 
@@ -242,9 +245,10 @@ ExitResult ParkingSystem::requestExit(const char* rawId, bool manualRequest) {
     }
 
     if (r.reason != Reason::None) {
-        const bool manual = manualRequest || (v != nullptr && v->manual);
-        log_.add(nowMs, EventType::ExitDenied, r.id, r.reason, manual, r.reason == Reason::Unpaid,
-                 r.due);
+        LogEvent denied(EventType::ExitDenied, r.id);
+        denied.reason(r.reason).manual(manualRequest || (v != nullptr && v->manual));
+        if (r.reason == Reason::Unpaid) denied.amount(r.due);
+        log_.add(nowMs, denied);
         return r;
     }
     r.open = true;
@@ -260,8 +264,9 @@ Reason ParkingSystem::confirmExit(const char* rawId, bool manualRequest) {
 
     v->state = VehicleState::Exited;
     v->exitMs = nowMs;
-    log_.add(nowMs, EventType::Exit, v->id, Reason::None, manualRequest || v->manual, true,
-             v->paidTotal);
+    log_.add(nowMs, LogEvent(EventType::Exit, v->id)
+                        .manual(manualRequest || v->manual)
+                        .amount(v->paidTotal));
     return Reason::None;
 }
 
@@ -271,7 +276,9 @@ void ParkingSystem::abortExit(const char* rawId, bool manualRequest) {
     Reason why = Reason::None;
     const Vehicle* v = lookup(rawId, id, why);
     if (why != Reason::None) return;
-    log_.add(nowMs, EventType::ExitAborted, v->id, Reason::Timeout, manualRequest || v->manual);
+    log_.add(nowMs, LogEvent(EventType::ExitAborted, v->id)
+                        .reason(Reason::Timeout)
+                        .manual(manualRequest || v->manual));
 }
 
 }  // namespace park

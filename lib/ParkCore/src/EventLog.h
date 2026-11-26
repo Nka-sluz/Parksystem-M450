@@ -54,11 +54,41 @@ struct LogEntry {
     char id[cfg::ID_BUF_LEN];
 };
 
+// Inhalt eines neuen Protokolleintrags. Optionale Angaben werden benannt
+// gesetzt, z. B. LogEvent(EventType::Payment, id).manual(v.manual).amount(due).
+class LogEvent {
+public:
+    LogEvent(EventType type, const char* id) : type_(type), id_(id) {}
+
+    LogEvent& reason(Reason reason) {
+        reason_ = reason;
+        return *this;
+    }
+    LogEvent& manual(bool manual = true) {
+        manual_ = manual;
+        return *this;
+    }
+    LogEvent& amount(cfg::Money amount) {
+        hasAmount_ = true;
+        amount_ = amount;
+        return *this;
+    }
+
+private:
+    friend class EventLog;
+
+    EventType type_;
+    const char* id_;
+    Reason reason_ = Reason::None;
+    bool manual_ = false;
+    bool hasAmount_ = false;
+    cfg::Money amount_ = 0;
+};
+
 class EventLog {
 public:
     void clear();
-    void add(uint32_t nowMs, EventType type, const char* id, Reason reason = Reason::None,
-             bool manual = false, bool hasAmount = false, cfg::Money amount = 0);
+    void add(uint32_t nowMs, const LogEvent& event);
 
     size_t size() const { return count_; }
     uint32_t totalCount() const { return nextSeq_ - 1; }

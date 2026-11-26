@@ -92,8 +92,7 @@ void EventLog::clear() {
     nextSeq_ = 1;
 }
 
-void EventLog::add(uint32_t nowMs, EventType type, const char* id, Reason reason, bool manual,
-                   bool hasAmount, cfg::Money amount) {
+void EventLog::add(uint32_t nowMs, const LogEvent& event) {
     size_t index;
     if (count_ < cfg::LOG_CAPACITY) {
         index = (head_ + count_) % cfg::LOG_CAPACITY;
@@ -107,12 +106,12 @@ void EventLog::add(uint32_t nowMs, EventType type, const char* id, Reason reason
     LogEntry& e = entries_[index];
     e.seq = nextSeq_++;
     e.timeMs = nowMs;
-    e.type = type;
-    e.reason = reason;
-    e.manual = manual;
-    e.hasAmount = hasAmount;
-    e.amount = amount;
-    copyString(e.id, id);
+    e.type = event.type_;
+    e.reason = event.reason_;
+    e.manual = event.manual_;
+    e.hasAmount = event.hasAmount_;
+    e.amount = event.amount_;
+    copyString(e.id, event.id_);
 }
 
 const LogEntry& EventLog::at(size_t i) const { return entries_[(head_ + i) % cfg::LOG_CAPACITY]; }
