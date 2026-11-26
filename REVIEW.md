@@ -23,8 +23,14 @@ verständlicher und wartbarer Code **ohne Änderung des Verhaltens**.
    - Alle drei Firmwares bauen (`pio run -e kasse -e schranken -e schranken-failsafe`)
      ohne neue Warnungen (`-Wall -Wextra`).
 
-> **Von der Gruppe zu ergänzen:** wer im Review welche Datei erklärt hat und
-> wie die Rollen im Pair Programming (Driver / Navigator) gewechselt haben.
+**Einzelarbeit mit KI-Assistent:** Da ich keine Gruppe hatte, übernahm ein
+KI-Assistent (Claude Code) die Rolle des Reviewers. Er ging den Code Datei für
+Datei durch und hielt die Findings fest. Ich habe die Prioritäten und die
+Reihenfolge der Schritte festgelegt und jeden Schritt freigegeben.
+
+Das Pair Programming lief als Mensch-KI-Pair: Der Assistent schrieb den Code
+(Driver), ich gab Umfang und Reihenfolge vor und entschied über Branch und
+Commits (Navigator). Einen Rollenwechsel gab es nicht.
 
 ## Findings
 
