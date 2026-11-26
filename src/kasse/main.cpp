@@ -22,8 +22,8 @@
 #include "Protocol.h"
 #include "ReplayCache.h"
 #include "WebOut.h"
+#include "WebPage.h"
 #include "WebScript.h"
-#include "WebStyle.h"
 
 namespace {
 
@@ -72,11 +72,8 @@ void tariffText(char* out, size_t len) {
 }
 
 void pageStart(WebOut& out, const char* title, const char* refreshAction) {
-    out.begin(200, "text/html; charset=utf-8");
-    out.raw("<!doctype html><html lang=de><head><meta charset=utf-8>"
-            "<meta name=viewport content='width=device-width,initial-scale=1'><title>");
-    out.text(title);
-    out.raw("</title><style>").raw(WEB_STYLE).raw("</style></head><body><header><h1>");
+    htmlHead(out, title);
+    out.raw("</head><body><header><h1>");
     out.text(title);
     out.raw("</h1><a href='/'>Kasse</a><a href='/log'>Protokoll</a>");
     char schrankenUrl[URL_BUF_LEN];

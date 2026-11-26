@@ -28,8 +28,8 @@
 #include "PicoOutputs.h"
 #include "ReplayCache.h"
 #include "WebOut.h"
+#include "WebPage.h"
 #include "WebScript.h"
-#include "WebStyle.h"
 
 namespace {
 
@@ -251,12 +251,8 @@ refresh(); setInterval(refresh,1000);
 
 void handleRoot() {
     WebOut out(server);
-    out.begin(200, "text/html; charset=utf-8");
-    out.raw("<!doctype html><html lang=de><head><meta charset=utf-8>"
-            "<meta name=viewport content='width=device-width,initial-scale=1'>"
-            "<title>Parkhaus – Kamera-Simulation</title><style>")
-        .raw(WEB_STYLE)
-        .raw("</style><script>")
+    htmlHead(out, "Parkhaus – Kamera-Simulation");
+    out.raw("<script>")
         .raw(WEB_SCRIPT_COMMON)
         .raw("</script></head><body><header><h1>Parkhaus – Schranken / Kamera-Simulation</h1>");
     char url[URL_BUF_LEN];

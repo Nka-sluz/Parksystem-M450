@@ -388,6 +388,7 @@ das echte Gerät oder die echte Umgebung brauchen:
 include/Config.h          zentrale Konstanten (Tarif, Kapazität, Timeouts, WLAN, Pins)
 include/WebOut.h          HTML-Ausgabe aus festem Puffer
 include/WebStyle.h        gemeinsames CSS
+include/WebPage.h         gemeinsamer Seitenanfang (<head> mit CSS)
 include/WebScript.h       gemeinsames JavaScript (Wiederholungen, Ladeanzeige)
 include/PicoClock.h       echte Zeit (millis()) für beide Picos
 include/NetAddress.h      IP-Adressen aus Config.h → IPAddress bzw. URL
