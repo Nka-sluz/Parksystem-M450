@@ -107,6 +107,32 @@ void runServoTest() {
 //  HTTP-Handler
 // ----------------------------------------------------------------------------
 
+enum class Lane : unsigned char { Entry, Exit };
+
+// Aktionen der Kamera-Simulation: Name (Parameter "action" aus dem Browser),
+// Fahrspur, deren Meldung die Antwort enthält, und Aufruf am GateController.
+struct LaneAction {
+    const char* name;
+    Lane lane;
+    void (*run)(const char* plate);
+};
+
+const LaneAction LANE_ACTIONS[] = {
+    {"entry", Lane::Entry, [](const char* plate) { gates.onEntryPlate(plate); }},
+    {"entryManual", Lane::Entry, [](const char*) { gates.onEntryManual(); }},
+    {"entryPass", Lane::Entry, [](const char*) { gates.onEntryPassed(); }},
+    {"exit", Lane::Exit, [](const char* plate) { gates.onExitPlate(plate); }},
+    {"exitManual", Lane::Exit, [](const char* id) { gates.onExitManual(id); }},
+    {"exitPass", Lane::Exit, [](const char*) { gates.onExitPassed(); }},
+};
+
+const LaneAction* findLaneAction(const char* name) {
+    for (const LaneAction& a : LANE_ACTIONS) {
+        if (strcmp(a.name, name) == 0) return &a;
+    }
+    return nullptr;
+}
+
 void handleAction() {
     char rid[cfg::RID_BUF_LEN];
     if (replayIfKnown(server, actionReplay, rid, "application/json")) return;
@@ -118,33 +144,15 @@ void handleAction() {
 
     park::Severity severity = park::Severity::Err;
     const char* msg = "Unbekannte Aktion";
-    const park::Gate* lane = nullptr;
-    if (strcmp(action, "entry") == 0) {
-        gates.onEntryPlate(plate);
-        lane = &gates.entryGate();
-    } else if (strcmp(action, "entryManual") == 0) {
-        gates.onEntryManual();
-        lane = &gates.entryGate();
-    } else if (strcmp(action, "entryPass") == 0) {
-        gates.onEntryPassed();
-        lane = &gates.entryGate();
-    } else if (strcmp(action, "exit") == 0) {
-        gates.onExitPlate(plate);
-        lane = &gates.exitGate();
-    } else if (strcmp(action, "exitManual") == 0) {
-        gates.onExitManual(plate);
-        lane = &gates.exitGate();
-    } else if (strcmp(action, "exitPass") == 0) {
-        gates.onExitPassed();
-        lane = &gates.exitGate();
+    if (const LaneAction* laneAction = findLaneAction(action)) {
+        laneAction->run(plate);
+        const park::Gate& lane = laneAction->lane == Lane::Entry ? gates.entryGate() : gates.exitGate();
+        severity = lane.severity();
+        msg = lane.message();
     } else if (strcmp(action, "servoTest") == 0) {
         runServoTest();
         severity = sysSeverity;
         msg = sysMessage;
-    }
-    if (lane != nullptr) {
-        severity = lane->severity();
-        msg = lane->message();
     }
 
     char escaped[240];
