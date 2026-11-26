@@ -304,6 +304,42 @@ void handleUiPay() {
 //  Protokoll
 // ----------------------------------------------------------------------------
 
+// Wohin das Protokoll als CSV geschrieben wird: als Datei unverändert, in
+// der HTML-Seite mit Escaping.
+enum class CsvTarget : unsigned char { File, Html };
+
+void writeLogCsv(WebOut& out, CsvTarget target) {
+    const park::EventLog& log = parking.log();
+    out.raw(park::EventLog::CSV_HEADER).raw("\n");
+    char line[128];
+    for (size_t i = 0; i < log.size(); ++i) {
+        park::EventLog::formatCsv(log.at(i), line, sizeof(line));
+        if (target == CsvTarget::Html) {
+            out.text(line);
+        } else {
+            out.raw(line);
+        }
+        out.raw("\n");
+    }
+}
+
+void writeLogTable(WebOut& out) {
+    const park::EventLog& log = parking.log();
+    out.raw("<div class=table><table><tr><th class=num>Nr.</th><th>Zeit</th><th>Ereignis</th>"
+            "<th>Kennzeichen</th><th class=num>Betrag CHF</th><th>Grund</th><th>manuell</th></tr>");
+    for (size_t i = 0; i < log.size(); ++i) {
+        const park::LogEntry& e = log.at(i);
+        out.printf("<tr><td class=num>%lu</td><td>%s</td><td>", static_cast<unsigned long>(e.seq),
+                   hms(e.timeMs).s);
+        out.raw(park::eventTypeText(e.type)).raw("</td><td>").text(e.id).raw("</td><td class=num>");
+        if (e.hasAmount) out.raw(money(e.amount).s);
+        out.raw("</td><td>").raw(park::reasonText(e.reason)).raw("</td><td>");
+        out.raw(e.manual ? "ja" : "nein").raw("</td></tr>");
+    }
+    if (log.size() == 0) out.raw("<tr><td colspan=7 class=muted>Protokoll leer</td></tr>");
+    out.raw("</table></div>");
+}
+
 void handleLog() {
     const park::EventLog& log = parking.log();
     WebOut out(server);
@@ -319,45 +355,22 @@ void handleLog() {
                    static_cast<unsigned long>(log.overwrittenCount()),
                    static_cast<unsigned long>(log.overwrittenCount()));
     }
-    out.raw("<div class=table><table><tr><th class=num>Nr.</th><th>Zeit</th><th>Ereignis</th>"
-            "<th>Kennzeichen</th><th class=num>Betrag CHF</th><th>Grund</th><th>manuell</th></tr>");
-    for (size_t i = 0; i < log.size(); ++i) {
-        const park::LogEntry& e = log.at(i);
-        out.printf("<tr><td class=num>%lu</td><td>%s</td><td>", static_cast<unsigned long>(e.seq),
-                   hms(e.timeMs).s);
-        out.raw(park::eventTypeText(e.type)).raw("</td><td>").text(e.id).raw("</td><td class=num>");
-        if (e.hasAmount) out.raw(money(e.amount).s);
-        out.raw("</td><td>").raw(park::reasonText(e.reason)).raw("</td><td>");
-        out.raw(e.manual ? "ja" : "nein").raw("</td></tr>");
-    }
-    if (log.size() == 0) out.raw("<tr><td colspan=7 class=muted>Protokoll leer</td></tr>");
-    out.raw("</table></div>");
-
+    writeLogTable(out);
     out.raw("<h2 style='margin-top:16px'>CSV</h2><pre>");
-    out.raw(park::EventLog::CSV_HEADER).raw("\n");
-    char line[128];
-    for (size_t i = 0; i < log.size(); ++i) {
-        park::EventLog::formatCsv(log.at(i), line, sizeof(line));
-        out.text(line).raw("\n");
-    }
+    writeLogCsv(out, CsvTarget::Html);
     out.raw("</pre></section></main></body></html>");
 }
 
 void handleLogCsv() {
-    const park::EventLog& log = parking.log();
     char overwritten[12];
-    snprintf(overwritten, sizeof(overwritten), "%lu", static_cast<unsigned long>(log.overwrittenCount()));
+    snprintf(overwritten, sizeof(overwritten), "%lu",
+             static_cast<unsigned long>(parking.log().overwrittenCount()));
     server.sendHeader("X-Log-Overwritten", overwritten);
     server.sendHeader("Content-Disposition", "inline; filename=parkhaus-protokoll.csv");
 
     WebOut out(server);
     out.begin(200, "text/csv; charset=utf-8");
-    out.raw(park::EventLog::CSV_HEADER).raw("\n");
-    char line[128];
-    for (size_t i = 0; i < log.size(); ++i) {
-        park::EventLog::formatCsv(log.at(i), line, sizeof(line));
-        out.raw(line).raw("\n");
-    }
+    writeLogCsv(out, CsvTarget::File);
 }
 
 // ----------------------------------------------------------------------------
