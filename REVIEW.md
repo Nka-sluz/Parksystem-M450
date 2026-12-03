@@ -185,7 +185,9 @@ void handleApiExitConfirm() {
 - **Abwägung bei Namen und Struktur:** Grössere Umbauten (N1, N2, N5) hätten
   Tests und Dokumentation (Testkonzept, A02) mitverändert. Sie wurden bewusst nicht gemacht.
 
-### Offen vor dem Merge
+### Regressionstest auf der Hardware
 
-- [ ] Regressionstest der Testfälle aus dem Testkonzept auf der Hardware
-  (beide Picos), weil die HTTP-Handler nur kompiliert, nicht ausgeführt wurden.
+- [x] Testfälle aus dem Testkonzept auf beiden Picos manuell durchgeführt
+  (3.12.2026, Stand `9f8cb0a`): keine Abweichungen. Damit sind auch die
+  HTTP-Handler und Weboberflächen geprüft, die nach jedem Schritt nur
+  kompiliert werden konnten.
