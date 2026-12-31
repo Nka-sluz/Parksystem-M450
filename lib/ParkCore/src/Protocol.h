@@ -51,6 +51,8 @@ constexpr const char* R_ERROR = "ERROR";
 // Antworten ohne variable Felder.
 constexpr const char* REPLY_OK = "result=OK\n";
 constexpr const char* REPLY_MISSING_PLATE = "result=ERROR\nreason=MISSING_PLATE\n";
+// Bekannter Pfad, falsche HTTP-Methode (HTTP 405, Header Allow).
+constexpr const char* REPLY_METHOD_NOT_ALLOWED = "result=ERROR\nreason=METHOD_NOT_ALLOWED\n";
 
 // Antworten der Kasse (Pico 1) auf die Anfragen von Pico 2 – Gegenstück zu
 // parseReply(). `freeSpaces` = freie Plätze nach der Aktion.
@@ -74,5 +76,21 @@ void formManualEntryBody(char* out, size_t outLen, const char* rid);
 // Liest die fachlichen Felder einer Antwort der Kasse (result, reason, id, due).
 // Liefert false, wenn das Feld result fehlt (abgebrochene Antwort).
 bool parseReply(const char* body, park::KasseReply& out);
+
+// Auf welche Anfrage eine Antwort gehört – bestimmt die erlaubten Werte von
+// result und die Pflichtfelder.
+enum class ReplyKind : unsigned char { Entry, ExitCheck, ExitConfirm, ExitAbort };
+
+// Wertet eine HTTP-Antwort der Kasse aus, getrennt vom eigentlichen HTTP-Aufruf
+// (damit auf dem PC ohne WLAN testbar). `httpCode` < 0 = keine Antwort.
+//   Ok           HTTP 200, result erlaubt, Pflichtfelder vorhanden → `out` gefüllt
+//   NoConnection keine Antwort (Verbindungsfehler, Timeout)
+//   BadReply     alles andere: HTTP ≠ 200, result fehlt oder unbekannt, bei
+//                GRANTED/OPEN fehlt id, bei /api/exit/check fehlt due bzw. ist
+//                keine ganze Zahl ≥ 0
+park::KasseStatus evaluateReply(int httpCode, const char* body, ReplyKind kind, park::KasseReply& out);
+
+// true, wenn `s` nur aus 1–9 Ziffern besteht.
+bool isUnsignedNumber(const char* s);
 
 }  // namespace proto

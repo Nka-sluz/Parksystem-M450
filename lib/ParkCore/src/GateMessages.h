@@ -20,6 +20,9 @@ void exitGrantedMessage(const KasseReply& reply, char* out, size_t outLen);
 // Ausfahrt von der Kasse abgelehnt (Grund in reply.reason, ggf. offener Betrag).
 void exitDeniedMessage(const KasseReply& reply, char* out, size_t outLen);
 
+// Keine gültige Antwort der Kasse (status ≠ Ok) – die Einfahrt bzw. Ausfahrt bleibt zu.
+const char* kasseFailureMessage(KasseStatus status, bool exitLane);
+
 // Die gemeinsame Schranke ist gerade für die andere Fahrspur `other` offen.
 void barrierBusyMessage(const Gate& other, char* out, size_t outLen);
 

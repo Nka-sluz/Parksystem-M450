@@ -78,12 +78,10 @@ void GateController::doEntry(bool manual, const char* plate) {
     char rid[cfg::RID_BUF_LEN];
     newRid(rid, sizeof(rid));
     KasseReply reply{};
-    const bool answered = manual ? kasse_.requestManualEntry(rid, reply)
-                                 : kasse_.requestEntry(plate, rid, reply);
-    if (!answered) {
-        entry_.setMessage(Severity::Err,
-                          "Keine Verbindung zur Kasse – Schranke bleibt geschlossen. "
-                          "Bitte erneut versuchen.");
+    const KasseStatus status = manual ? kasse_.requestManualEntry(rid, reply)
+                                      : kasse_.requestEntry(plate, rid, reply);
+    if (status != KasseStatus::Ok) {
+        entry_.setMessage(Severity::Err, kasseFailureMessage(status, false));
         return;
     }
 
@@ -132,10 +130,9 @@ void GateController::doExit(bool manual, const char* id) {
     char rid[cfg::RID_BUF_LEN];
     newRid(rid, sizeof(rid));
     KasseReply reply{};
-    if (!kasse_.checkExit(id, manual, rid, reply)) {
-        exit_.setMessage(Severity::Err,
-                         "Keine Verbindung zur Kasse – Ausfahrt bleibt geschlossen "
-                         "(Fail-safe). Bitte erneut versuchen.");
+    const KasseStatus status = kasse_.checkExit(id, manual, rid, reply);
+    if (status != KasseStatus::Ok) {
+        exit_.setMessage(Severity::Err, kasseFailureMessage(status, true));
         return;
     }
 
@@ -166,7 +163,8 @@ void GateController::onExitPassed() {
     char rid[cfg::RID_BUF_LEN];
     newRid(rid, sizeof(rid));
     char msg[Gate::MESSAGE_LEN];
-    if (kasse_.confirmExit(id, manual, rid)) {
+    const KasseStatus status = kasse_.confirmExit(id, manual, rid);
+    if (status == KasseStatus::Ok) {
         snprintf(msg, sizeof(msg), "Durchfahrt %s bestätigt – Ausfahrt zu", id);
         exit_.setMessage(Severity::Ok, msg);
     } else {
@@ -175,16 +173,15 @@ void GateController::onExitPassed() {
         copyString(pendingExit_, id);
         copyString(pendingRid_, rid);
         pendingExitManual_ = manual;
-        snprintf(msg, sizeof(msg),
-                 "Durchfahrt %s bestätigt – Ausfahrt zu. Kasse nicht erreichbar, Meldung wird wiederholt.",
-                 id);
+        snprintf(msg, sizeof(msg), "Durchfahrt %s bestätigt – Ausfahrt zu. %s, Meldung wird wiederholt.", id,
+                 status == KasseStatus::NoConnection ? "Kasse nicht erreichbar" : "Ungültige Antwort der Kasse");
         exit_.setMessage(Severity::Warn, msg);
     }
 }
 
 bool GateController::retryPendingExit() {
     if (pendingExit_[0] == '\0') return false;
-    if (!kasse_.confirmExit(pendingExit_, pendingExitManual_, pendingRid_)) return false;
+    if (kasse_.confirmExit(pendingExit_, pendingExitManual_, pendingRid_) != KasseStatus::Ok) return false;
     pendingExit_[0] = '\0';
     return true;
 }

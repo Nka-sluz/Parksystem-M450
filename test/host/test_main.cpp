@@ -17,6 +17,7 @@ int failures = 0;
 
 void runParkCoreTests();
 void runGateControllerTests();
+void runKasseClientTests();
 void runTc15Test();
 
 int main() {
@@ -35,6 +36,8 @@ int main() {
     runParkCoreTests();
     puts("\n== Schranken (Pico 2): GateController mit Test Doubles ==");
     runGateControllerTests();
+    puts("\n== Schnittstelle Schranke → Kasse, Client-Seite: KasseClient mit TransportStub ==");
+    runKasseClientTests();
     printf("\n%d Prüfungen, %d Fehler\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

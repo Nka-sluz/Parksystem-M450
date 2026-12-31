@@ -15,7 +15,7 @@ Die Konstanten (Pfade, Feldnamen) stehen in `lib/ParkCore/src/Protocol.h`.
 | Anfrage | `POST` mit `application/x-www-form-urlencoded` (nur `/api/status` ist `GET`) |
 | Antwort | `text/plain; charset=utf-8`, ein Feld pro Zeile: `key=value` |
 | Fachliche Ablehnungen | HTTP **200** mit `result=DENIED` bzw. `result=ERROR` und `reason=…` |
-| Formale Fehler | HTTP **400** (`result=ERROR`, `reason=MISSING_PLATE`), unbekannter Pfad **404** |
+| Formale Fehler | HTTP **400** (`result=ERROR`, `reason=MISSING_PLATE`), bekannter Pfad mit falscher Methode **405** (Header `Allow`, `reason=METHOD_NOT_ALLOWED`), unbekannter Pfad **404** (Text `Nicht gefunden`) |
 | Timeout / Wiederholung | pro Versuch `KASSE_HTTP_TIMEOUT_MS` = 1000 ms, bis zu `KASSE_HTTP_ATTEMPTS` = 3 Versuche im Abstand von 150 ms (`/api/status`: 1 Versuch) |
 | Request-ID | Parameter `rid` bei allen `POST`-Anfragen, z. B. `rid=p2-1a2b3c4d-17` |
 | Verbindung | Jede Antwort schliesst die TCP-Verbindung sofort (`Connection: close`) |
@@ -26,12 +26,25 @@ Pico 2 die Anfrage mit **derselben** `rid`. Pico 1 merkt sich die Antworten
 der letzten 8 Request-IDs und sendet bei einer bekannten `rid` die
 gespeicherte Antwort erneut, ohne die Aktion nochmals auszuführen. Eine
 wiederholte Einfahrt liefert also wieder `GRANTED` (nicht `DUPLICATE`), und
-eine Ablehnung wird nur einmal protokolliert.
+eine Ablehnung wird nur einmal protokolliert. Pico 1 erkennt die Wiederholung
+nur an der `rid`, nicht an Pfad oder Parametern: Jede neue Anfrage braucht
+deshalb eine neue, eindeutige `rid` (Pico 2: Zufalls-Boot-ID + Zähler).
 
-**Fail-safe:** Kommt nach allen Versuchen keine gültige Antwort (WLAN
-getrennt, Timeout, Pico 1 aus), behandelt Pico 2 das wie eine Ablehnung: Die
-Schranke bleibt zu und die Kamera-Simulation zeigt „Keine Verbindung zur
-Kasse". Eine Antwort gilt nur als gültig, wenn sie das Feld `result` enthält.
+**Fail-safe:** Kommt nach allen Versuchen keine gültige Antwort, behandelt
+Pico 2 das wie eine Ablehnung: Die Schranke bleibt zu. Die Auswertung steht in
+`proto::evaluateReply` (lib/ParkCore, auf dem PC getestet in
+`test/host/kasse_client_test.cpp`):
+
+| Antwort | Ergebnis | Meldung | Wiederholung |
+|---|---|---|---|
+| keine (WLAN getrennt, Timeout, Verbindung abgelehnt) | `NoConnection` | „Keine Verbindung zur Kasse – …" | bis 3 Versuche (bei WLAN getrennt keiner) |
+| HTTP-Status ≠ 200 (400, 404, 405, 500 …) | `BadReply` | „Ungültige Antwort der Kasse – …" | nein |
+| HTTP 200, aber `result` fehlt, ist unbekannt oder passt nicht zum Endpunkt; `id` fehlt bei `GRANTED`/`OPEN`; `due` fehlt bei `/api/exit/check` oder ist keine ganze Zahl ≥ 0 | `BadReply` | „Ungültige Antwort der Kasse – …" | bis 3 Versuche (Antwort kann abgeschnitten sein) |
+| HTTP 200 gemäss Endpunkt (zusätzliche Felder, andere Reihenfolge und CRLF sind erlaubt) | `Ok` | je nach `result`/`reason` | – |
+
+Erlaubte Werte von `result`: `/api/entry` → `GRANTED`/`DENIED`,
+`/api/exit/check` → `OPEN`/`DENIED`, `/api/exit/confirm` → `OK`/`ERROR`,
+`/api/exit/abort` → `OK`, `/api/status` → `OK`.
 
 **Warum die Verbindung sofort geschlossen wird:** Der WebServer des Pico
 bedient nur eine Verbindung gleichzeitig und würde nach jeder Antwort bis zu
@@ -49,6 +62,8 @@ alle anderen Anfragen blockiert, auch die von Pico 2.
 | `UNPAID` | offener Betrag > 0 (Betrag in `due`) |
 | `UNKNOWN` | Kennzeichen nicht im Register |
 | `EXITED` | Kennzeichen bereits ausgefahren |
+| `MISSING_PLATE` | Pflichtparameter `plate` fehlt (formaler Fehler, HTTP **400**) |
+| `METHOD_NOT_ALLOWED` | bekannter API-Pfad mit falscher HTTP-Methode (formaler Fehler, HTTP **405**, Header `Allow`) |
 
 ## Endpunkte
 
@@ -97,8 +112,9 @@ free=2
 
 Parameter wie `/api/exit/check`. Setzt den Registereintrag auf „ausgefahren",
 erhöht die freien Plätze und protokolliert die Ausfahrt. Ein zweiter Aufruf
-für dasselbe Kennzeichen liefert `result=ERROR`, `reason=EXITED` und ändert
-nichts (Datenkonsistenz).
+für dasselbe Kennzeichen liefert `result=ERROR`, `reason=EXITED`; unbekannte
+oder ungültige/leere Kennzeichen liefern `result=ERROR` mit `UNKNOWN` bzw.
+`INVALID` – in allen Fehlerfällen wird nichts geändert und nicht protokolliert.
 
 ```
 result=OK               | ERROR
@@ -112,8 +128,10 @@ bis Pico 1 sie quittiert.
 
 ### `POST /api/exit/abort` – freigegebene Ausfahrt ohne Durchfahrt (Timeout)
 
-Parameter wie `/api/exit/check`. Nur Protokolleintrag
-(`AUSFAHRT_ABGEBROCHEN`); das Fahrzeug bleibt „im Parkhaus".
+Parameter wie `/api/exit/check`. Protokolleintrag (`AUSFAHRT_ABGEBROCHEN`),
+falls das Fahrzeug im Parkhaus ist; das Fahrzeug bleibt „im Parkhaus". Bei
+unbekannten, ausgefahrenen oder ungültigen/leeren Kennzeichen wird kein
+Protokolleintrag erstellt. Antwort immer `result=OK`.
 
 ```
 result=OK

@@ -1,7 +1,7 @@
 #pragma once
 // Verbindung von Pico 2 (Schranken) zur Kasse (Pico 1), die jede Entscheidung
-// trifft. Auf dem Pico: HttpKasse (src/schranken/HttpKasse.h, HTTP über WLAN,
-// siehe docs/HTTP-Protokoll.md), im Test: KasseStub bzw. KasseFake.
+// trifft. Auf dem Pico: KasseClient (KasseClient.h) mit HTTP über WLAN, siehe
+// docs/HTTP-Protokoll.md; im Test: KasseStub bzw. KasseFake.
 
 #include "Config.h"
 #include "EventLog.h"
@@ -15,22 +15,31 @@ struct KasseReply {
     cfg::Money due;            // offener Betrag (Ausfahrt)
 };
 
+// Ergebnis einer Anfrage an die Kasse (docs/HTTP-Protokoll.md, Abschnitt
+// "Verhalten der Schranke").
+enum class KasseStatus : unsigned char {
+    Ok,            // gültige Antwort (auch eine fachliche Ablehnung wie DENIED)
+    NoConnection,  // keine Antwort: WLAN getrennt, Verbindungsfehler, Timeout
+    BadReply,      // Kasse hat geantwortet, aber nicht gemäss Spezifikation:
+                   // HTTP-Status ≠ 200, Pflichtfeld fehlt, unbekannter Wert
+};
+
 class Kasse {
 public:
     virtual ~Kasse() = default;
 
-    // Alle Methoden liefern false, wenn keine gültige Antwort kam (WLAN weg,
-    // Kasse aus). Die Schranke bleibt dann zu (Fail-safe).
+    // Liefert eine Methode etwas anderes als KasseStatus::Ok, bleibt die
+    // Schranke zu (Fail-safe); `reply` ist dann nicht gültig.
     // `rid` = Request-ID: Wiederholungen derselben Anfrage tragen dieselbe ID,
     // die Kasse führt die Aktion dann nur einmal aus.
-    virtual bool requestEntry(const char* plate, const char* rid, KasseReply& reply) = 0;
-    virtual bool requestManualEntry(const char* rid, KasseReply& reply) = 0;
-    virtual bool checkExit(const char* id, bool manual, const char* rid, KasseReply& reply) = 0;
+    virtual KasseStatus requestEntry(const char* plate, const char* rid, KasseReply& reply) = 0;
+    virtual KasseStatus requestManualEntry(const char* rid, KasseReply& reply) = 0;
+    virtual KasseStatus checkExit(const char* id, bool manual, const char* rid, KasseReply& reply) = 0;
     // Durchfahrt an der Ausfahrt melden. Auch eine fachliche Ablehnung
-    // (z. B. bereits ausgefahren) gilt als quittiert.
-    virtual bool confirmExit(const char* id, bool manual, const char* rid) = 0;
+    // (z. B. bereits ausgefahren) gilt als quittiert (KasseStatus::Ok).
+    virtual KasseStatus confirmExit(const char* id, bool manual, const char* rid) = 0;
     // Freigegebene Ausfahrt ohne Durchfahrt (Timeout), nur fürs Protokoll.
-    virtual bool abortExit(const char* id, bool manual, const char* rid) = 0;
+    virtual KasseStatus abortExit(const char* id, bool manual, const char* rid) = 0;
 };
 
 }  // namespace park

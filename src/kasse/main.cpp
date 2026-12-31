@@ -457,7 +457,26 @@ void handleApiStatus() {
     sendApi(200, body);
 }
 
-void handleNotFound() { sendAndClose(server, 404, "text/plain; charset=utf-8", "Nicht gefunden\n"); }
+// Erlaubte Methode eines API-Pfads, nullptr = kein API-Pfad.
+const char* allowedApiMethod(const String& uri) {
+    if (uri == proto::PATH_STATUS) return "GET";
+    for (const char* path : {proto::PATH_ENTRY, proto::PATH_EXIT_CHECK, proto::PATH_EXIT_CONFIRM, proto::PATH_EXIT_ABORT}) {
+        if (uri == path) return "POST";
+    }
+    return nullptr;
+}
+
+// Bekannter API-Pfad mit falscher Methode → 405 statt 404, damit ein Client
+// den Fehler von einem Tippfehler im Pfad unterscheiden kann.
+void handleNotFound() {
+    const char* allow = allowedApiMethod(server.uri());
+    if (allow != nullptr) {
+        server.sendHeader("Allow", allow);
+        sendApi(405, proto::REPLY_METHOD_NOT_ALLOWED);
+        return;
+    }
+    sendAndClose(server, 404, "text/plain; charset=utf-8", "Nicht gefunden\n");
+}
 
 }  // namespace
 

@@ -61,6 +61,17 @@ void exitDeniedMessage(const KasseReply& reply, char* out, size_t outLen) {
     }
 }
 
+const char* kasseFailureMessage(KasseStatus status, bool exitLane) {
+    if (status == KasseStatus::NoConnection) {
+        return exitLane ? "Keine Verbindung zur Kasse – Ausfahrt bleibt geschlossen (Fail-safe). "
+                        "Bitte erneut versuchen."
+                      : "Keine Verbindung zur Kasse – Schranke bleibt geschlossen. Bitte erneut versuchen.";
+    }
+    return exitLane ? "Ungültige Antwort der Kasse – Ausfahrt bleibt geschlossen (Fail-safe). "
+                    "Bitte erneut versuchen."
+                  : "Ungültige Antwort der Kasse – Schranke bleibt geschlossen. Bitte erneut versuchen.";
+}
+
 void barrierBusyMessage(const Gate& other, char* out, size_t outLen) {
     snprintf(out, outLen,
              "Schranke gerade für die %s von %s offen – bitte warten, bis dort die Durchfahrt "

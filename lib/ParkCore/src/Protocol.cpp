@@ -107,4 +107,53 @@ bool parseReply(const char* body, park::KasseReply& out) {
     return true;
 }
 
+bool isUnsignedNumber(const char* s) {
+    const size_t n = strlen(s);
+    if (n == 0 || n > 9) return false;  // 9 Ziffern passen sicher in cfg::Money
+    for (size_t i = 0; i < n; ++i) {
+        if (s[i] < '0' || s[i] > '9') return false;
+    }
+    return true;
+}
+
+namespace {
+
+// Erlaubte Werte von result je Anfrage (Spezifikation, Abschnitt Endpunkte).
+bool resultAllowed(ReplyKind kind, const char* result) {
+    const auto is = [result](const char* token) { return strcmp(result, token) == 0; };
+    switch (kind) {
+        case ReplyKind::Entry: return is(R_GRANTED) || is(R_DENIED);
+        case ReplyKind::ExitCheck: return is(R_OPEN) || is(R_DENIED);
+        case ReplyKind::ExitConfirm: return is(R_OK) || is(R_ERROR);
+        case ReplyKind::ExitAbort: return is(R_OK);
+    }
+    return false;
+}
+
+}  // namespace
+
+park::KasseStatus evaluateReply(int httpCode, const char* body, ReplyKind kind, park::KasseReply& out) {
+    out = park::KasseReply{};
+    if (httpCode < 0) return park::KasseStatus::NoConnection;
+    if (httpCode != 200) return park::KasseStatus::BadReply;
+
+    char result[16];
+    if (!getField(body, F_RESULT, result, sizeof(result)) || !resultAllowed(kind, result)) {
+        return park::KasseStatus::BadReply;
+    }
+    parseReply(body, out);
+
+    // Ohne Kennzeichen könnte die Schranke die Durchfahrt später nicht melden.
+    if (out.accepted && (kind == ReplyKind::Entry || kind == ReplyKind::ExitCheck) && out.id[0] == '\0') {
+        return park::KasseStatus::BadReply;
+    }
+    if (kind == ReplyKind::ExitCheck) {
+        char due[16];
+        if (!getField(body, F_DUE, due, sizeof(due)) || !isUnsignedNumber(due)) {
+            return park::KasseStatus::BadReply;
+        }
+    }
+    return park::KasseStatus::Ok;
+}
+
 }  // namespace proto

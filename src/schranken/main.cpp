@@ -40,8 +40,9 @@ constexpr bool SHARED_BARRIER = cfg::SERVO_COUNT == 1;
 constexpr uint8_t SERVO_PINS[2] = {cfg::SERVO_ENTRY_PIN, cfg::SERVO_EXIT_PIN};
 ServoBarrier barriers[cfg::SERVO_COUNT];
 LedLamp led;
-HttpKasse kasse;
 PicoClock picoClock;
+ArduinoHttp kasseHttp;
+park::KasseClient kasse(kasseHttp, picoClock);
 // Bei einem Servo zeigen beide Fahrspuren auf dieselbe Schranke.
 park::GateController gates(barriers[0], barriers[cfg::SERVO_COUNT - 1], led, kasse, picoClock);
 

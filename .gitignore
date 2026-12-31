@@ -12,3 +12,6 @@ parkcore_test
 
 # Gebaute Firmware (build-firmware.bat)
 firmware/
+
+# Python (API-Tests)
+__pycache__/

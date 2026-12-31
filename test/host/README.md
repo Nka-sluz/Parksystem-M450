@@ -9,9 +9,13 @@ Doubles ersetzt (`TestDoubles.h`; Begründung im Haupt-README, Abschnitt
 |---|---|
 | `test_main.cpp` | startet alle Tests, zählt Prüfungen und Fehler |
 | `TestFramework.h` | `CHECK`, `CHECK_STR` |
-| `TestDoubles.h` | `FakeClock`, `BarrierMock`, `LampSpy`, `LampDummy`, `KasseStub`, `KasseFake` |
+| `TestDoubles.h` | `FakeClock`, `BarrierMock`, `LampSpy`, `LampDummy`, `KasseStub`, `KasseFake`, `TransportStub` |
 | `parkcore_test.cpp` | Pico 1: `ParkingSystem`, Tarif, Kennzeichen, Protokoll, HTTP-Format |
 | `gate_controller_test.cpp` | Pico 2: `GateController`, auch zusammen mit Pico 1 über `KasseFake` |
+| `kasse_client_test.cpp` | Schnittstelle Client-Seite (CT-01 … CT-24): `GateController` + `KasseClient` gegen alle Antworten der Kasse über `TransportStub` (Fehlercodes, kaputte Antworten, Timeouts) |
+
+Die Server-Seite der Schnittstelle (Kasse als Black Box über HTTP) testet
+`test/api` mit pytest, siehe [test/api/README.md](../api/README.md).
 
 Voraussetzung: Testkonfiguration (`PARK_TEST_CONFIG 1` in `include/Config.h`).
 
@@ -27,7 +31,7 @@ In PowerShell oder cmd im Repository-Ordner:
 .\test\host\run-tests.bat
 ```
 
-Erwartete Ausgabe: `383 Prüfungen, 0 Fehler`, danach der zweite Build für
+Erwartete Ausgabe: `514 Prüfungen, 0 Fehler`, danach der zweite Build für
 TC-15 mit `TC-15: 4 Prüfungen, 0 Fehler` (Exit-Code 0).
 Die Build-Dateien landen in `.pio\host-test\` (von Git ignoriert).
 

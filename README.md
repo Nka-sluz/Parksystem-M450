@@ -261,11 +261,11 @@ classDiagram
     }
     class Kasse {
         <<interface>>
-        +requestEntry(plate, rid, reply) bool
-        +requestManualEntry(rid, reply) bool
-        +checkExit(id, manual, rid, reply) bool
-        +confirmExit(id, manual, rid) bool
-        +abortExit(id, manual, rid) bool
+        +requestEntry(plate, rid, reply) KasseStatus
+        +requestManualEntry(rid, reply) KasseStatus
+        +checkExit(id, manual, rid, reply) KasseStatus
+        +confirmExit(id, manual, rid) KasseStatus
+        +abortExit(id, manual, rid) KasseStatus
     }
     class Clock {
         <<interface>>
@@ -281,7 +281,10 @@ classDiagram
     Lamp <|.. LedLamp
     Lamp <|.. LampSpy
     Lamp <|.. LampDummy
-    Kasse <|.. HttpKasse
+    Kasse <|.. KasseClient
+    KasseClient o-- HttpTransport
+    HttpTransport <|.. ArduinoHttp
+    HttpTransport <|.. TransportStub
     Kasse <|.. KasseStub
     Kasse <|.. KasseFake
     Clock <|.. PicoClock
@@ -291,7 +294,7 @@ classDiagram
 | | Logik (hardwareunabhängig) | echte Implementierung (Pico) | Test Double (PC) |
 |---|---|---|---|
 | Ort | `lib/ParkCore/src/` | `src/schranken/`, `include/PicoClock.h` | `test/host/TestDoubles.h` |
-| Pico 2 (Schranken) | `GateController` (Ein-/Ausfahrt, Timeout, Fail-safe, Nachmelden) | `ServoBarrier`, `LedLamp`, `HttpKasse`, `PicoClock` | `BarrierMock`, `LampSpy`, `LampDummy`, `KasseStub`, `KasseFake`, `FakeClock` |
+| Pico 2 (Schranken) | `GateController` (Ein-/Ausfahrt, Timeout, Fail-safe, Nachmelden), `KasseClient` (Anfragen, Wiederholung, Auswertung der Antworten) | `ServoBarrier`, `LedLamp`, `ArduinoHttp`, `PicoClock` | `BarrierMock`, `LampSpy`, `LampDummy`, `KasseStub`, `KasseFake`, `TransportStub`, `FakeClock` |
 | Pico 1 (Kasse) | `ParkingSystem` (Register, Gebühr, Zahlung, Protokoll) | `PicoClock` | `FakeClock` |
 
 `src/schranken/main.cpp` und `src/kasse/main.cpp` erzeugen die echten
@@ -315,7 +318,7 @@ Weboberfläche. Hardware-Aufrufe (`Servo.write()`, `digitalWrite()`,
 
 Ausführen: `.\test\host\run-tests.bat` (Windows, MSVC), Anleitung und
 g++-Variante in [test/host/README.md](test/host/README.md). Aktuell
-**383 Prüfungen, 0 Fehler**, dazu ein zweiter Build für TC-15
+**514 Prüfungen, 0 Fehler**, dazu ein zweiter Build für TC-15
 (4 Prüfungen, 0 Fehler); die Tests laufen in unter einer Sekunde.
 
 | Datei | Prüft | Test Doubles |
@@ -323,6 +326,8 @@ g++-Variante in [test/host/README.md](test/host/README.md). Aktuell
 | `test/host/parkcore_test.cpp` | Kassen-Logik (Pico 1): Kennzeichen, Tarif, Register, Bezahlung, Ausfahrt, Belegung, Protokoll, manuelle Abfertigung, HTTP-Protokollformat, Request-IDs | `FakeClock` |
 | `test/host/gate_controller_test.cpp` Teil 1 | Schranken-Logik (Pico 2) isoliert: Öffnen/Schliessen, Ablehnungen, Timeout, Fail-safe, Nachmelden, gemeinsame vs. getrennte Schranken | `KasseStub`, `BarrierMock`, `LampSpy`, `LampDummy`, `FakeClock` |
 | `test/host/gate_controller_test.cpp` Teil 2 | Abläufe mit beiden Picos zusammen (Pico 2 → Pico 1) | `KasseFake`, `BarrierMock`, `LampSpy`, `FakeClock` |
+| `test/host/kasse_client_test.cpp` | Schnittstelle Client-Seite (A07-01, CT-01 … CT-24): alle Antworten der Kasse inkl. Fehlercodes, kaputter Antworten und Timeouts | `TransportStub`, `BarrierMock`, `LampSpy`, `FakeClock` |
+| `test/api/test_kasse_api.py` | Schnittstelle Server-Seite (A07-01, ST-01 … ST-43): Kasse als Black Box über HTTP, mit pytest gegen den Kasse-Simulator oder den echten Pico 1 | – (Black Box) |
 
 Bezug zum Testkonzept (TC-01 bis TC-41) und zu den im Testprotokoll
 ergänzten Testfällen TC-42/TC-43 (✅ = automatisiert, ◐ = Logik
@@ -363,7 +368,7 @@ das echte Gerät oder die echte Umgebung brauchen:
   hängt am echten WLAN, an der HTTP-Verbindung und am Servo. Auf dem PC mit
   Test Doubles gäbe die Messung keine Aussage über das Gerät.
 - **TC-38 echter Verbindungsausfall**: Getestet ist, dass die Logik bei
-  „keine Antwort" die Schranke zu lässt. Ob `HttpKasse` nach den Timeouts
+  „keine Antwort" die Schranke zu lässt. Ob `ArduinoHttp` nach den Timeouts
   wirklich „keine Antwort" meldet, zeigt nur der Versuch mit beiden Picos
   (Test-Firmware `schranken-failsafe-TC38.uf2`, Anpassung A-01).
 - **TC-42 Wiederverbindung**: Automatisiert ist, dass die Schranken-Logik
@@ -395,6 +400,7 @@ include/NetAddress.h      IP-Adressen aus Config.h → IPAddress bzw. URL
 lib/ParkCore/src/         hardwareunabhängige Logik
   Clock.h, Barrier.h,     Schnittstellen zu Zeit, Schranke, LED und Kasse
   Lamp.h, Kasse.h
+  KasseClient.*           Client-Seite HTTP-Schnittstelle (Anfragen, Wiederholungen)
   GateController.*        Logik Pico 2: Ein-/Ausfahrt, Timeout, Fail-safe
   GateMessages.*          Texte der Meldungen an Ein- und Ausfahrt
   Gate.h                  Zustand einer Fahrspur (offen/zu, Kennzeichen, Meldung)
@@ -411,12 +417,15 @@ src/kasse/main.cpp        Firmware Pico 1
 src/schranken/            Firmware Pico 2
   main.cpp                Verdrahtung + Weboberfläche
   PicoOutputs.h           ServoBarrier (Servo), LedLamp (LED)
-  HttpKasse.h             HTTP-Verbindung zur Kasse
+  HttpKasse.h             ArduinoHttp: HTTP-Aufruf an die Kasse (Transport für KasseClient)
 docs/HTTP-Protokoll.md    Schnittstellenbeschreibung
 test/host/                Komponententests der Logik (PC)
-  TestDoubles.h           FakeClock, BarrierMock, LampSpy, LampDummy, KasseStub, KasseFake
+  TestDoubles.h           FakeClock, BarrierMock, LampSpy, LampDummy, KasseStub, KasseFake, TransportStub
   parkcore_test.cpp       Tests Pico 1 (ParkingSystem)
   gate_controller_test.cpp  Tests Pico 2 (GateController)
+  kasse_client_test.cpp   Schnittstellentests Client-Seite (KasseClient)
+test/sim/                 Kasse-Simulator: Firmware Pico 1 unverändert auf dem PC
+test/api/                 Schnittstellentests Server-Seite (pytest, Black Box über HTTP)
 platformio.ini            Environments "kasse", "schranken" und "schranken-failsafe" (TC-38)
 build-firmware.bat        baut die Firmwares → firmware\kasse.uf2, firmware\schranken.uf2,
                           firmware\schranken-failsafe-TC38.uf2
